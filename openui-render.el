@@ -134,7 +134,8 @@ LIBRARY defaults to the bundled library.  Return NAME."
                                                        openui-render--table openui-render--card-block)))
                         (openui-program-final (openui-frame-program openui-render--frame)))))
          (previous (gethash openui-render--id openui-render--old-cache))
-         (entry (if (and previous (eq render (caar previous))
+         (entry (if (and previous (not (eq render 'openui-render--table))
+                         (eq render (caar previous))
                          (openui-json-equal stamp (car previous)))
                     previous
                   (let ((openui-render--slots nil)
@@ -165,6 +166,26 @@ LIBRARY defaults to the bundled library.  Return NAME."
     (when (< start openui-render--count)
       (push (list (openui-element-identity element) start (1- openui-render--count))
             openui-render--regions))))
+
+(defun openui-render--cell-text (element)
+  "Render ELEMENT as one line of attributed table text."
+  (let ((openui-render--parts nil)
+        (openui-render--regions nil)
+        (openui-render--count 0)
+        (openui-render--prefix "")
+        (openui-render--inline nil))
+    (openui-render--flatten element)
+    (let ((text (mapconcat
+                 (lambda (part)
+                   (pcase (openui-render--part-kind part)
+                     ('text (openui-render--part-value part))
+                     ('field (let ((props (openui-render--part-value part)))
+                               (if (plist-get props :secret) "[Password]"
+                                 (format "[%s]" (plist-get props :value)))))))
+                 (nreverse openui-render--parts) "")))
+      (remove-list-of-text-properties
+       0 (length text) '(line-prefix wrap-prefix openui-component read-only rear-nonsticky) text)
+      (string-trim (openui-render--one-line text)))))
 
 (defun openui-render--tool-retry (name)
   "Retry tool statement NAME in the current OpenUI runtime."

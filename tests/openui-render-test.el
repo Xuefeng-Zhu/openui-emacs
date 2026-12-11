@@ -113,6 +113,15 @@
     (should (< (openui-render-test--search "[check Done]")
                (openui-render-test--search "[Pending]")))))
 
+(ert-deftest openui-view-table-renders-nested-components-and-links ()
+  (openui-render-test--view
+      (concat "root = Table([Col(\"Notes\", "
+              "[Stack([TextContent(\"**Ready**\"), MarkDownRenderer(\"[Details](https://example.org)\")])]), "
+              "Col(\"Priority\", [2, 4], \"number\")])")
+    (should (eq (get-text-property (openui-render-test--search "Ready") 'face) 'bold))
+    (should (button-at (openui-render-test--search "Details")))
+    (openui-render-test--search "4")))
+
 (ert-deftest openui-view-actions-and-inline-validation ()
   (openui-render-test--view
       (concat "root = Form(\"contact\", Buttons([send, link]), [FormControl(\"Address\", email, \"Hint\")])\n"

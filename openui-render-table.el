@@ -7,6 +7,8 @@
 
 (require 'openui-render-controls)
 
+(declare-function openui-render--cell-text "openui-render" (element))
+
 (defun openui-render--table-pad (text width &optional left)
   "Pad TEXT to display WIDTH, on the LEFT when non-nil."
   (let ((pad (make-string (max 0 (- width (string-width text))) ?\s)))
@@ -27,10 +29,6 @@
 
 (defun openui-render--table-less-p (left right)
   "Compare table cells LEFT and RIGHT in ascending order."
-  (when (openui-render--table-tag-p left)
-    (setq left (gethash "text" (openui-element-props left))))
-  (when (openui-render--table-tag-p right)
-    (setq right (gethash "text" (openui-element-props right))))
   (cond ((memq left '(nil :null)) (not (memq right '(nil :null))))
         ((memq right '(nil :null)) nil)
         ((and (numberp left) (numberp right)) (< left right))
@@ -87,14 +85,6 @@ Both functions receive a row and a column index; CELL also receives its width."
               (action (if (vectorp value) (and (< row (length value)) (aref value row)) value)))
     (openui-runtime-dispatch openui-view--runtime action (cdr match))))
 
-(defun openui-render--table-button-p (value)
-  "Return non-nil if VALUE is a button component in a table cell."
-  (and (openui-element-p value) (member (openui-element-type value) openui--button-types)))
-
-(defun openui-render--table-tag-p (value)
-  "Return non-nil if VALUE is a tag component in a table cell."
-  (and (openui-element-p value) (equal (openui-element-type value) "Tag")))
-
 (defun openui-render--table ()
   "Render a sortable column-oriented table."
   (let* ((columns (vconcat (delq nil (mapcar #'openui-render--props
@@ -109,35 +99,40 @@ Both functions receive a row and a column index; CELL also receives its width."
          (cell (lambda (row column)
                  (when-let ((column (and (< column (length values)) (aref values column))))
                    (when (< row (length column)) (aref column row)))))
-         (display (lambda (value)
-                    (cond ((openui-render--table-button-p value)
-                           (format "[%s]" (openui-render--one-line (openui-render--button-caption value))))
-                          ((openui-render--table-tag-p value)
-                           (openui-render--one-line (openui-render--tag-caption value)))
-                          ((or (openui-action-p value)
-                               (stringp (openui--get value "type")))
-                           (openui-render--one-line (openui--get value "label" "[Run]")))
-                          ((openui-element-p value) (openui-element-type value))
-                          (t (openui-render--one-line value))))))
+         (labels (vconcat
+                  (mapcar (lambda (column)
+                            (vconcat (mapcar
+                             (lambda (value)
+                               (cond ((openui-element-p value) (openui-render--cell-text value))
+                                     ((or (openui-action-p value) (stringp (openui--get value "type")))
+                                      (openui-render--one-line (openui--get value "label" "[Run]")))
+                                     (t (openui-render--one-line value))))
+                             column)))
+                          values)))
+         (display (lambda (row index)
+                    (let ((column (aref labels index)))
+                      (if (< row (length column)) (aref column row) "")))))
     (openui-render--table-grid
-     headers (openui-render--table-sorted rows cell)
+     headers (openui-render--table-sorted
+              rows (lambda (row index)
+                     (let ((value (funcall cell row index)))
+                       (if (openui-element-p value)
+                           (or (openui--get (openui-element-props value) "text")
+                               (funcall display row index))
+                         value))))
      (lambda (row index size)
        (let* ((value (funcall cell row index))
               (type (openui--get (aref columns index) "type"))
-              (label (funcall display value))
-              (action (when (openui-program-final (openui-frame-program openui-render--frame))
-                        (cond ((openui-render--table-button-p value)
-                               (list #'openui-render--activate (openui-element-identity value)))
-                              ((or (openui-action-p value) (stringp (openui--get value "type")))
-                               (list #'openui-render--table-action openui-render--id index row))))))
+              (label (funcall display row index))
+              (action (and (openui-program-final (openui-frame-program openui-render--frame))
+                           (or (openui-action-p value) (stringp (openui--get value "type")))
+                           (list #'openui-render--table-action openui-render--id index row))))
          (if action
              (progn
                (openui-render-button label action)
                (insert (openui-render--table-pad "" (- size (string-width label)))))
-           (openui-render--insert (openui-render--table-pad label size (equal type "number"))
-                                  (when (openui-render--table-tag-p value)
-                                    (openui-render--tag-face value))))))
-     (lambda (row index) (string-width (funcall display (funcall cell row index)))))))
+           (insert (openui-render--table-pad label size (equal type "number"))))))
+     (lambda (row index) (string-width (funcall display row index))))))
 
 (defun openui-render--write-cell (id row column kind value)
   "Write VALUE of KIND in COLUMN of ROW in editable table ID."
