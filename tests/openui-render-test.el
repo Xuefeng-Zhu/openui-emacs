@@ -282,6 +282,27 @@
         (should (= (length (dom-by-tag svg 'circle)) 3))
         (should (equal (get-text-property (point-min) 'display) '(image :type svg)))))))
 
+(ert-deftest openui-view-chart-variants-and-optional-coordinates ()
+  (let (svg)
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+              ((symbol-function 'svg-image) (lambda (dom &rest _) (setq svg dom) '(image :type svg))))
+      (openui-render-test--view
+          "root = LineChart([\"A\", \"B\"], [Series(\"Sales\", [4, 9])], \"step\", null, null, 240)"
+        (should (= (dom-attr svg 'height) 240))
+        (should (string-match-p " H .* V " (dom-attr (car (dom-by-tag svg 'path)) 'd))))
+      (openui-render-test--view
+          "root = AreaChart([\"A\", \"B\"], [Series(\"Sales\", [4, 9])], \"natural\")"
+        (should (string-match-p " C .* Z\\'" (dom-attr (car (dom-by-tag svg 'path)) 'd))))
+      (openui-render-test--view "root = PieChart([\"A\"], [7], \"pie\", \"semiCircular\")"
+        (should-not (dom-by-tag svg 'circle))
+        (should (string-prefix-p "M 210 133 L" (dom-attr (car (dom-by-tag svg 'path)) 'd))))))
+  (openui-render-test--view "root = ScatterChart([ScatterSeries(\"A\", [Point(1, 2), Point(3, 4, 0)])])"
+    (openui-render-test--search "(1, 2)")
+    (openui-render-test--search "(3, 4, 0)"))
+  (openui-render-test--view
+      "root = HorizontalBarChart([\"Week\"], [Series(\"A\", [4]), Series(\"B\", [-3])], \"stacked\")"
+    (openui-render-test--search "A: 4  B: -3")))
+
 (ert-deftest openui-view-graphic-image-keeps-description ()
   (let (source)
     (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))

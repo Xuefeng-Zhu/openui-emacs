@@ -31,8 +31,10 @@
              (cons (gethash "name" series)
                    (cl-loop for item across (vconcat (gethash "points" series))
                             for point = (openui-render--props item) when point collect
-                            (mapcar (lambda (axis) (openui-render--chart-number (gethash axis point)))
-                                    '("x" "y" "z"))))))
+                            (let ((z (gethash "z" point)))
+                              (list (openui-render--chart-number (gethash "x" point))
+                                    (openui-render--chart-number (gethash "y" point))
+                                    (and (numberp z) (openui-render--chart-number z))))))))
    ((member kind '("PieChart" "RadialChart" "SingleStackedBarChart"))
     (list (cons "" (mapcar #'openui-render--chart-number (gethash "values" props)))))
    (t (cl-loop for item across (vconcat (gethash "series" props))
@@ -49,6 +51,11 @@
                          ("SingleStackedBarChart" . "Stacked bar chart"))))
       kind))
 
+(defun openui-render--chart-point-label (point)
+  "Format the coordinates of scatter POINT."
+  (format "(%s, %s%s)" (nth 0 point) (nth 1 point)
+          (if (nth 2 point) (format ", %s" (nth 2 point)) "")))
+
 (defun openui-render--chart-description (kind props data)
   "Describe chart KIND using PROPS and normalized DATA."
   (let ((labels (append (gethash "labels" props) nil))
@@ -63,9 +70,7 @@
                                   (values (cl-loop for value in (cdr series) for index from 1
                                                    for label = (nth (1- index) labels)
                                                    collect
-                                                   (cond ((consp value) (format "(%s, %s, %s)"
-                                                                                 (nth 0 value) (nth 1 value)
-                                                                                 (nth 2 value)))
+                                                   (cond ((consp value) (openui-render--chart-point-label value))
                                                          (label (format "%s %s" label value))
                                                          (t (format "%d: %s" index value))))))
                               (string-join
@@ -93,21 +98,44 @@
                                                 (floor (* 7 (/ (- value min) range)))))))
                values "")))
 
+(defun openui-render--chart-terminal-stacked (labels data)
+  "Show stacked bar DATA by category in LABELS."
+  (let* ((rows (cl-loop for label in labels for index from 0
+                        collect (cons label (mapcar (lambda (series) (or (nth index (cdr series)) 0))
+                                                    data))))
+         (peak (apply #'max 1 (mapcar (lambda (row) (apply #'+ (mapcar #'abs (cdr row)))) rows)))
+         (glyphs (openui-render--glyph "█▓▒░" "#+=.")))
+    (dolist (row rows)
+      (insert (format "%s  " (car row)))
+      (cl-loop for value in (cdr row) for index from 0
+               unless (zerop value)
+               do (openui-render--insert
+                   (make-string (max 1 (round (* 18 (/ (abs value) (float peak)))))
+                                (aref glyphs (mod index (length glyphs))))
+                   'openui-chart))
+      (insert "  ")
+      (openui-render-line (string-join
+                           (cl-mapcar (lambda (series value) (format "%s: %s" (car series) value))
+                                      data (cdr row))
+                           "  ")))))
+
 (defun openui-render--chart-terminal (kind props data)
   "Insert a terminal chart for KIND, PROPS, and DATA."
   (let ((labels (append (gethash "labels" props) nil))
         (axes (openui-render--chart-axis-labels props)))
     (dolist (axis axes)
       (openui-render-line axis 'openui-muted))
-    (dolist (series data)
+    (if (and (member kind '("BarChart" "HorizontalBarChart"))
+             (equal (gethash "variant" props) "stacked"))
+        (openui-render--chart-terminal-stacked labels data)
+      (dolist (series data)
       (unless (and (null (cdr data)) (member (car series) axes))
         (openui-render-line (car series) 'openui-heading))
       (let ((values (cdr series)))
         (cond
          ((equal kind "ScatterChart")
           (dolist (value values)
-            (openui-render-line (format "(%s, %s, %s)" (nth 0 value) (nth 1 value) (nth 2 value))
-                                'openui-chart)))
+            (openui-render-line (openui-render--chart-point-label value) 'openui-chart)))
          ((and values (member kind '("LineChart" "AreaChart" "RadarChart")))
           (openui-render-line (openui-render--sparkline values) 'openui-chart)
           (openui-render-line
@@ -125,7 +153,7 @@
                                                           (openui-render--glyph "░" "-")
                                                         (openui-render--glyph "█" "#"))))
                          'openui-chart)
-                     do (insert (format " %s\n" value))))))))))
+                     do (insert (format " %s\n" value)))))))))))
 
 (defun openui-render--chart-color (index)
   "Return series color for INDEX."
@@ -150,7 +178,10 @@ Include ZERO in the range when it is non-nil."
   "Draw chart KIND in SVG using PROPS and VALUES."
   (let* ((magnitudes (mapcar (lambda (v) (max 0 v)) values))
          (total (apply #'+ magnitudes))
-         (angle (- (/ float-pi 2)))
+         (semi (and (equal kind "PieChart") (equal (gethash "appearance" props) "semiCircular")))
+         (cy (if semi 133 90))
+         (span (if semi float-pi (* 2 float-pi)))
+         (angle (if semi float-pi (- (/ float-pi 2))))
          (wedge (and (equal kind "PieChart") (not (equal (gethash "variant" props) "donut"))))
          (offset 22.0))
     (when (> total 0)
@@ -165,17 +196,18 @@ Include ZERO in the range when it is non-nil."
                   (t
                    (let* ((radius (if (equal kind "RadialChart")
                                       (- 73 (* index (/ 48.0 (max 1 (length magnitudes))))) 70))
-                          (to (+ angle (* fraction 2 float-pi)))
+                          (to (+ angle (* fraction span)))
                           (fill (if wedge color "none"))
                           (stroke-width (if wedge 1 7)))
                      ;; An SVG arc with identical endpoints draws nothing.
-                     (if (= fraction 1.0)
-                         (svg-circle svg 210 90 radius :fill fill :stroke color :stroke-width stroke-width)
-                       (let* ((start (openui-render--chart-polar angle radius))
-                              (end (openui-render--chart-polar to radius))
+                     (if (and (not semi) (= fraction 1.0))
+                         (svg-circle svg 210 cy radius :fill fill :stroke color :stroke-width stroke-width)
+                       (let* ((start (openui-render--chart-polar angle radius 210 cy))
+                              (end (openui-render--chart-polar to radius 210 cy))
                               (path (format "%s %.6f %.6f A %.2f %.2f 0 %d 1 %.6f %.6f%s"
-                                            (if wedge "M 210 90 L" "M") (car start) (cdr start) radius radius
-                                            (if (> fraction 0.5) 1 0) (car end) (cdr end)
+                                            (if wedge (format "M 210 %d L" cy) "M")
+                                            (car start) (cdr start) radius radius
+                                            (if (> (* fraction span) float-pi) 1 0) (car end) (cdr end)
                                             (if wedge " Z" ""))))
                          (dom-append-child svg (dom-node 'path (list (cons 'd path) (cons 'fill fill)
                                                                     (cons 'stroke color)
@@ -190,8 +222,36 @@ Include ZERO in the range when it is non-nil."
     (cl-loop for series in data for index from 0 do
              (dolist (point (cdr series))
                (svg-circle svg (funcall x (car point)) (funcall y (cadr point))
-                           (+ 3 (min 8 (sqrt (abs (nth 2 point)))))
+                           (+ 3 (min 8 (sqrt (abs (or (nth 2 point) 0)))))
                            :fill (openui-render--chart-color index))))))
+
+(defun openui-render--chart-path (svg points variant color baseline)
+  "Plot POINTS in SVG using VARIANT and COLOR.
+Close the path against BASELINE if it is non-nil."
+  (let* ((first (car points))
+         (last (car (last points)))
+         (commands (list (format "M %s %s" (car first) (cdr first)))))
+    (cl-loop for (a b c d) on (cons first (append points (list last)))
+             while d do
+             (push (pcase variant
+                     ("step"
+                      (let ((middle (/ (+ (car b) (car c)) 2.0)))
+                        (format "H %s V %s H %s" middle (cdr c) (car c))))
+                     ("natural"
+                      (format "C %s %s %s %s %s %s"
+                              (+ (car b) (/ (- (car c) (car a)) 6.0))
+                              (+ (cdr b) (/ (- (cdr c) (cdr a)) 6.0))
+                              (- (car c) (/ (- (car d) (car b)) 6.0))
+                              (- (cdr c) (/ (- (cdr d) (cdr b)) 6.0))
+                              (car c) (cdr c))))
+                   commands))
+    (when baseline
+      (push (format "L %s %s L %s %s Z" (car last) baseline (car first) baseline) commands))
+    (dom-append-child
+     svg (dom-node 'path
+                   `((d . ,(string-join (nreverse commands) " "))
+                     (stroke . ,color) (stroke-width . 2)
+                     (fill . ,(if baseline color "none")) (fill-opacity . 0.3))))))
 
 (defun openui-render--chart-cartesian (svg kind data labels variant)
   "Add cartesian or radar series to SVG for KIND, DATA, LABELS, and VARIANT."
@@ -235,6 +295,10 @@ Include ZERO in the range when it is non-nil."
                                                 (cons (+ 24 (* (+ i 0.5) group-size)) (funcall scale value))))))
                  (when points
                    (cond
+                    ((and (member kind '("LineChart" "AreaChart"))
+                          (member variant '("step" "natural")))
+                     (openui-render--chart-path svg points variant color
+                                                (when (equal kind "AreaChart") (funcall scale 0))))
                     ((equal kind "AreaChart")
                      (let ((base (funcall scale 0)))
                        (svg-polygon svg (append (list (cons (caar points) base)) points
@@ -244,7 +308,13 @@ Include ZERO in the range when it is non-nil."
                     (t (svg-polyline svg points :fill "none" :stroke color :stroke-width 2)))
                    (dolist (point points)
                      (svg-circle svg (car point) (cdr point) 3 :fill color))))))
-    (unless (equal kind "RadarChart")
+    (if (equal kind "RadarChart")
+        (cl-loop for label in labels for index from 0
+                 for point = (openui-render--chart-polar
+                              (- (* (/ index (float count)) 2 float-pi) (/ float-pi 2)) 85)
+                 do (svg-text svg label :x (car point) :y (cdr point) :font-size 9
+                              :text-anchor "middle"
+                              :fill (or (face-foreground 'default nil t) "#606060")))
       (cl-loop for label in labels for i from 0 while (< i 12)
                do (svg-text svg (truncate-string-to-width label 13)
                             :x (if horizontal 2 (+ 24 (* i group-size)))
@@ -254,9 +324,12 @@ Include ZERO in the range when it is non-nil."
 
 (defun openui-render--chart-svg (kind props data description)
   "Return the SVG DOM for chart KIND with PROPS, DATA, and DESCRIPTION."
-  (let* ((svg (svg-create 420 192))
+  (let* ((height (gethash "height" props))
+         (svg (svg-create 420 (if (and (numberp height) (< 0 height 1.0e+INF))
+                                  (max 1 (round height)) 192)))
          (title (openui-render--chart-title kind)))
     (dom-set-attribute svg 'role "img")
+    (dom-set-attribute svg 'viewBox "0 0 420 192")
     (dom-set-attribute svg 'aria-label description)
     (dom-append-child svg (dom-node 'title nil title))
     (dom-append-child svg (dom-node 'desc nil description))
