@@ -18,6 +18,7 @@
 (defvar openui-render--image-cache nil)
 (defvar openui-view--images nil)
 (defvar openui-render--image-requests nil)
+(defvar openui-render--box-width 30)
 
 (defun openui-render--children (key)
   "Render the child slot KEY of the current component."
@@ -27,7 +28,7 @@
   "Insert the TOP or bottom border of a box using FACE."
   (openui-render-line (concat (if top (openui-render--glyph "┌" "+")
                                 (openui-render--glyph "└" "+"))
-                              (make-string 30 (string-to-char (openui-render--glyph "─" "-"))))
+                              (make-string openui-render--box-width (string-to-char (openui-render--glyph "─" "-"))))
                       face))
 
 (defun openui-render--box (draw &optional clear sunk)
@@ -253,7 +254,7 @@ Constrain its display to SIZE pixels when provided."
   (let* ((vertical (equal (openui-render--prop "orientation") "vertical"))
          (decorative (eq (openui-render--prop "decorative" t) t))
          (rule (if vertical (openui-render--glyph "│" "|")
-                 (make-string 30 (string-to-char (openui-render--glyph "─" "-"))))))
+                 (make-string openui-render--box-width (string-to-char (openui-render--glyph "─" "-"))))))
     (openui-render-line
      (propertize rule 'help-echo (unless decorative (if vertical "Vertical separator" "Separator"))
                  'openui-decorative decorative)
@@ -337,17 +338,25 @@ Constrain its display to SIZE pixels when provided."
       (openui-runtime-set openui-view--runtime (openui-binding-name binding) :false)
     (openui-render--local-set id :closed)))
 
+(defun openui-render--modal-visible-p (open)
+  "Return non-nil when OPEN activates the current modal."
+  (and (not (eq openui-render--local :closed))
+       (member (openui-runtime-read openui-render--runtime open) '(t "true"))))
+
 (defun openui-render--modal ()
-  "Draw an open modal with a close control."
-  (let ((open (openui-render--prop "open" t)))
-    (when (and (not (eq openui-render--local :closed))
-               (eq (openui-runtime-read openui-render--runtime open) t))
+  "Draw an open modal with a title, sized frame, and close control."
+  (let ((open (openui-render--prop "open"))
+        (openui-render--box-width (min (max 1 (- openui-render--width 2))
+                                      (pcase (openui-render--prop "size")
+                                        ("sm" 24) ("lg" 64) (_ 42)))))
+    (when (openui-render--modal-visible-p open)
       (openui-render--box
        (lambda ()
-         (openui-render--insert (openui-render--one-line (openui-render--prop "title")) 'openui-heading)
-         (insert " ")
-         (openui-render-button "[Close]" (list #'openui-render--modal-close openui-render--id open)
-                               "Close dialog")
+         (let ((title (openui-render--one-line (openui-render--prop "title"))))
+           (openui-render--insert title 'openui-heading)
+           (insert " ")
+           (openui-render-button "[Close]" (list #'openui-render--modal-close openui-render--id open)
+                                 (format "Close dialog %s" title)))
          (insert "\n")
          (openui-render--children "children"))))))
 

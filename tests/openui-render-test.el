@@ -274,6 +274,23 @@
     (openui-render-test--press "[Previous page]")
     (openui-render-test--search "Edited")))
 
+(ert-deftest openui-view-modal-traps-focus-and-restores-opener ()
+  (openui-render-test--view
+      (concat "root = Stack([Button(\"Launch\", @Set($open, true)), modal, Button(\"Outside\")])\n"
+              "$open = false\nmodal = Modal(\"Dialog\", $open, [Button(\"Inside\")], \"sm\")")
+    (goto-char (openui-render-test--search "Launch"))
+    (openui-view-activate)
+    (should (equal (button-label (button-at (point))) "[Close]"))
+    (openui-view-next-control)
+    (should (equal (button-label (button-at (point))) "[Inside]"))
+    (openui-view-next-control)
+    (should (equal (button-label (button-at (point))) "[Close]"))
+    (openui-view-previous-control)
+    (should (equal (button-label (button-at (point))) "[Inside]"))
+    (call-interactively (key-binding (kbd "<escape>")))
+    (should (eq (gethash "$open" (openui-runtime-state runtime)) :false))
+    (should (equal (button-label (button-at (point))) "[Launch]"))))
+
 (ert-deftest openui-view-choice-controls-and-editable-cells ()
   (openui-render-test--view
       (concat "root = Stack([choice, checks, radio, slider, sheets])\n"

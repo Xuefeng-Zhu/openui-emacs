@@ -17,7 +17,7 @@ Functions run in the OpenUI view buffer."
 
 (cl-defstruct openui-view--plan
   "Presentation of a complete frame, including occurrence boundaries."
-  parts regions cache display-state image-requests dismissals)
+  parts regions cache display-state image-requests dismissals modal)
 
 (cl-defstruct openui-view--fragment
   "A live fragment with its planned contents, bounds, and optional widget."
@@ -51,6 +51,10 @@ Functions run in the OpenUI view buffer."
 (defvar openui-render--regions)
 (defvar openui-render--count)
 (defvar openui-render--dismissals)
+(defvar openui-render--modal)
+
+(defvar-local openui-view--active-modal-section nil)
+(defvar-local openui-view--modal-return nil)
 
 ;;;###autoload
 (defun openui-define-component (name props renderer &optional library)
@@ -121,7 +125,7 @@ LIBRARY defaults to the bundled library.  Return NAME."
          (field (openui-element-field element))
          (stamp (list render props openui-render--local openui-render--prefix openui-render--form
                       openui-render--inline openui-render--graphic openui-ascii openui-render--label
-                      (when (memq render '(openui-render--container openui-render--card-block)) openui-render--width)
+                      (when (memq render '(openui-render--container openui-render--card-block openui-render--modal)) openui-render--width)
                       (openui-render--binding-values props)
                       (when (and openui-render--graphic
                                  (memq render '(openui-render--image openui-render--card-item
@@ -158,6 +162,12 @@ LIBRARY defaults to the bundled library.  Return NAME."
     (let ((binding (gethash "visible" (openui-element-props element))))
       (when (and (openui-binding-p binding) (openui-render--callout-visible-p binding))
         (cl-pushnew (openui-binding-name binding) openui-render--dismissals :test #'equal))))
+  (when (equal (openui-element-type element) "Modal")
+    (let* ((id (openui-element-identity element))
+           (openui-render--local (gethash id openui-render--display-state))
+           (open (gethash "open" (openui-element-props element))))
+      (when (openui-render--modal-visible-p open)
+        (setq openui-render--modal (cons id open)))))
   (let ((start openui-render--count))
     (dolist (slot (openui-render--template element))
       (if (openui-render--part-p slot) (openui-render--push-part slot)
@@ -175,6 +185,7 @@ LIBRARY defaults to the bundled library.  Return NAME."
   (let ((openui-render--parts nil)
         (openui-render--regions nil)
         (openui-render--count 0)
+        (openui-render--modal nil)
         (openui-render--prefix "")
         (openui-render--inline 'cell))
     (openui-render--flatten element)
@@ -222,10 +233,11 @@ LIBRARY defaults to the bundled library.  Return NAME."
         (openui-render--width (window-body-width (get-buffer-window (current-buffer))))
         (openui-render--display-state (copy-hash-table openui-view--display-state))
         (openui-render--image-cache openui-view--images)
-        (openui-render--image-requests nil) (openui-render--dismissals nil)
+        (openui-render--image-requests nil) (openui-render--dismissals nil) (openui-render--modal nil)
         (openui-render--old-cache (and openui-view--plan (openui-view--plan-cache openui-view--plan)))
         (openui-render--new-cache (openui-object))
         (openui-render--parts nil) (openui-render--regions nil) (openui-render--count 0)
+        (openui-render--modal nil)
         (openui-render--prefix "") (openui-render--form nil) (openui-render--label nil)
         (openui-render--inline nil))
     (unless openui-render--old-cache
@@ -237,7 +249,7 @@ LIBRARY defaults to the bundled library.  Return NAME."
                             :regions openui-render--regions :cache openui-render--new-cache
                             :display-state openui-render--display-state
                             :image-requests openui-render--image-requests
-                            :dismissals openui-render--dismissals)))
+                            :dismissals openui-render--dismissals :modal openui-render--modal)))
 
 (defun openui-view--diagnostic-text (diagnostic)
   "Format DIAGNOSTIC for an OpenUI view."
@@ -333,8 +345,8 @@ LIBRARY defaults to the bundled library.  Return NAME."
     (maphash (lambda (id overlay) (unless (gethash id next) (delete-overlay overlay))) previous)
     (setq openui-view--regions next)))
 
-(defun openui-view--apply-plan ()
-  "Reconcile the staged plan and diagnostics with the existing buffer."
+(defun openui-view--apply-plan (&optional focus)
+  "Reconcile the staged plan and diagnostics, restoring FOCUS when given."
   (let* ((parts (append (and openui-view--plan (openui-view--plan-parts openui-view--plan))
                         (openui-view--diagnostic-parts)))
          (old (openui-object)) (retained (openui-object)) (live (openui-object))
@@ -376,6 +388,7 @@ LIBRARY defaults to the bundled library.  Return NAME."
     (setq openui-view--fragments (vconcat (nreverse result)))
     (openui-view--update-regions (and openui-view--plan (openui-view--plan-regions openui-view--plan)))
     (goto-char (openui-view--position point-anchor live))
+    (when focus (goto-char (openui-view--position focus live)))
     (dolist (entry windows)
       (pcase-let ((`(,window ,start ,window-point) entry))
         (set-window-start window (openui-view--position start live) t)
@@ -383,15 +396,29 @@ LIBRARY defaults to the bundled library.  Return NAME."
 
 (defun openui-view--receive (frame)
   "Present FRAME, retaining the preceding presentation on renderer failure."
-  (let (plan)
+  (let ((old-modal (and openui-view--plan (openui-view--plan-modal openui-view--plan)))
+        plan modal focus)
     (openui-runtime-render-view openui-view--runtime
                               (lambda (_frame) (setq plan (openui-render--stage frame))))
     (when plan
+      (setq modal (openui-view--plan-modal plan))
+      (cond ((and modal (not old-modal))
+             (setq openui-view--modal-return (openui-view--anchor (point))
+                   openui-view--active-modal-section openui-view--section))
+            ((and old-modal (not modal)
+                  (eq openui-view--active-modal-section openui-view--section))
+             (setq focus openui-view--modal-return
+                   openui-view--modal-return nil
+                   openui-view--active-modal-section nil)))
       (setq openui-view--plan plan
             openui-view--display-state (openui-view--plan-display-state plan)))
     (setq openui-view--streaming (not (openui-program-final (openui-frame-program frame)))
           openui-view--diagnostics (openui-frame-errors (openui-runtime-frame openui-view--runtime)))
-    (openui-view--apply-plan)
+    (openui-view--apply-plan focus)
+    (when (and modal (not (equal (car modal) (car old-modal))))
+      (when-let* ((region (gethash (car modal) openui-view--regions))
+                  (button (next-button (overlay-start region) t)))
+        (goto-char (button-start button))))
     (force-mode-line-update)
     (when plan
       (openui--reconcile-dismissals openui-view--runtime (or openui-view--section (current-buffer))
@@ -471,12 +498,35 @@ Use the same widget notification and runtime binding as keyboard edits."
     (insert value)
     (openui-render--flush-fields)))
 
+(defun openui-view--modal-region ()
+  "Return the currently active dialog region, if any."
+  (let* ((section openui-view--active-modal-section)
+         (plan (if section (openui-view--section-plan section) openui-view--plan))
+         (regions (if section (openui-view--section-regions section) openui-view--regions)))
+    (when-let ((modal (and plan (openui-view--plan-modal plan))))
+      (gethash (car modal) regions))))
+
+(defun openui-view--modal-allows-p (position)
+  "Return non-nil when POSITION is in the current dialog or no dialog is open."
+  (let ((region (openui-view--modal-region)))
+    (or (not region) (<= (overlay-start region) position (1- (overlay-end region))))))
+
+(defun openui-view-close-modal ()
+  "Dismiss the active OpenUI dialog and restore the previous focus."
+  (interactive)
+  (let* ((section openui-view--active-modal-section)
+         (plan (if section (openui-view--section-plan section) openui-view--plan))
+         (modal (and plan (openui-view--plan-modal plan))))
+    (if modal (openui-view--call section #'openui-render--modal-close (car modal) (cdr modal))
+      (keyboard-escape-quit))))
+
 (defun openui-view-activate (&optional position)
   "Activate the button or editable field at POSITION, defaulting to point."
   (interactive)
   (let* ((position (or position (point)))
          (button (button-at position)))
-    (cond (button (button-activate button))
+    (cond ((not (openui-view--modal-allows-p position)) (openui-view-close-modal))
+          (button (button-activate button))
           ((openui-view--widget-at position)
            (openui-render--flush-fields)
            (openui-view-next-control))
@@ -496,6 +546,7 @@ Use the same widget notification and runtime binding as keyboard edits."
       (while next
         (push (button-start next) positions)
         (setq next (next-button (button-end next) t))))
+    (setq positions (seq-filter #'openui-view--modal-allows-p positions))
     (unless positions (user-error "No controls in this OpenUI view"))
     (setq positions (sort positions (if backward #'> #'<)))
     (goto-char (or (seq-find (lambda (pos) (if backward (< pos current) (> pos current)))
@@ -549,6 +600,7 @@ Use the same widget notification and runtime binding as keyboard edits."
   "<remap> <backward-button>" #'openui-view-previous-control
   "RET" #'openui-view-activate
   "<return>" #'openui-view-activate
+  "<escape>" #'openui-view-close-modal
   "d" #'openui-view-toggle-diagnostics
   "g" #'openui-view-refresh)
 

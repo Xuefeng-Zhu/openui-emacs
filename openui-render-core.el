@@ -72,6 +72,8 @@
 (defvar openui-view--runtime nil)
 (defvar openui-view--display-state nil)
 (declare-function openui-view-refresh "openui-render" ())
+(declare-function openui-view--modal-allows-p "openui-render" (position))
+(declare-function openui-view-close-modal "openui-render" ())
 
 (cl-defstruct openui-render--part
   "A planned fragment, keyed by its owning occurrence and local slot."
@@ -115,9 +117,10 @@
 
 (defun openui-render--button-action (button)
   "Run the action descriptor attached to BUTTON."
-  (if-let ((section (button-get button 'openui-section)))
-      (apply #'openui-view--call section (button-get button 'openui-action))
-    (apply #'funcall (button-get button 'openui-action))))
+  (cond ((not (openui-view--modal-allows-p (button-start button))) (openui-view-close-modal))
+        ((button-get button 'openui-section)
+         (apply #'openui-view--call (button-get button 'openui-section) (button-get button 'openui-action)))
+        (t (apply #'funcall (button-get button 'openui-action)))))
 
 (defun openui-render-button (label callback &optional help face)
   "Insert a button with LABEL, CALLBACK, and optional HELP.
