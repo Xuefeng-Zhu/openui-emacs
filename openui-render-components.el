@@ -191,10 +191,11 @@
   (let* ((type (openui-element-type openui-render--element))
          (label (or (openui-render--prop "label") (openui-render--prop "text")
                     (openui-render--prop "name") type))
-         (icon (openui-render--prop "icon"))
-         (display (if (and (stringp icon) (not (equal icon label)))
-                      (concat label " (" icon ")") label)))
-    (openui-render--component-button display label)
+         (icon (openui--get (openui-render--props (openui-render--prop "icon")) "name"))
+         (display (if (and icon (not (equal icon label)))
+                      (concat label " (" icon ")") label))
+         (face (and (equal (openui-render--prop "type") "destructive") 'openui-error)))
+    (openui-render--component-button display label face)
     (openui-render--end-line)))
 
 (defun openui-render--buttons ()
@@ -260,23 +261,25 @@
 
 (defun openui-render--carousel ()
   "Draw the current slide with next and previous controls."
-  (let* ((items (seq-filter #'openui-element-p (openui-render--prop "children")))
-         (count (length items)))
+  (let* ((slides (vconcat (seq-filter #'vectorp (openui-render--prop "children"))))
+         (count (length slides)))
     (when (> count 0)
-      (let* ((index (or (seq-position items openui-render--local
-                                      (lambda (item id) (equal (openui-element-identity item) id))) 0))
-             (current (elt items index))
-             (previous (elt items (mod (1- index) count)))
-             (next (elt items (mod (1+ index) count))))
-        (puthash openui-render--id (openui-element-identity current) openui-render--display-state)
+      (let* ((keys (cl-loop for slide across slides for i from 0
+                            collect (cons i (mapcar #'openui-element-identity
+                                                    (seq-filter #'openui-element-p slide)))))
+             ;; Keep a selected slide when earlier references resolve.
+             (index (or (seq-position keys (cdr openui-render--local)
+                                      (lambda (key ids) (seq-some (lambda (id) (member id ids)) (cdr key))))
+                        (min (or (car openui-render--local) 0) (1- count)))))
+        (puthash openui-render--id (nth index keys) openui-render--display-state)
         (when (> count 1)
           (openui-render-button "[Previous]" (list #'openui-render--local-set openui-render--id
-                                                   (openui-element-identity previous)) "Previous slide")
+                                                   (nth (mod (1- index) count) keys)) "Previous slide")
           (insert (format " %d/%d " (1+ index) count))
           (openui-render-button "[Next]" (list #'openui-render--local-set openui-render--id
-                                               (openui-element-identity next)) "Next slide")
+                                               (nth (mod (1+ index) count) keys)) "Next slide")
           (insert "\n"))
-        (openui-render--indent current)))))
+        (openui-render--indent (aref slides index))))))
 
 (defun openui-render--steps ()
   "Draw the numbered stages of a procedure."
@@ -295,6 +298,11 @@
   (openui-render-line (format "[%s]" (string-join
                                       (delq nil (list (openui-render--prop "icon") (openui-render--prop "text")))
                                       " ")) 'openui-selected))
+
+(defun openui-render--tag-block ()
+  "Draw the tag labels in the current group."
+  (when-let ((tags (seq-filter #'stringp (openui-render--prop "tags"))))
+    (openui-render-line (mapconcat (lambda (tag) (format "[%s]" tag)) tags " ") 'openui-selected)))
 
 (defun openui-render--list-item ()
   "Draw a titled list item with an optional image or action."
@@ -325,8 +333,7 @@
 
 (defun openui-render--media-text ()
   "Draw a titled icon or image with its subtitle."
-  (when-let ((icon (openui-render--prop "icon")))
-    (openui-render--insert (format "[%s] " icon) 'openui-muted))
+  (openui-render--children "icon")
   (openui-render--image)
   (openui-render-line (openui-render--prop "title")
                       (if (eq (openui-render--prop "bold") t) 'bold 'openui-heading))
@@ -334,17 +341,21 @@
 
 (defun openui-render--metric ()
   "Draw a metric with its trend and optional previous value."
-  (let ((trend (openui-render--prop "trend"))
+  (let* ((trend (openui-render--prop "trend"))
+         (direction (openui--get trend "direction"))
+         (change (openui--get trend "value"))
         (previous (openui-render--prop "previousValue")))
     (openui-render--insert (openui-render--text (openui-render--prop "value")) 'openui-heading)
     (when previous
       (insert " ")
       (openui-render--insert (openui-render--text previous) '(:strike-through t)))
-    (when trend
+    (when (numberp change)
       (insert " ")
-      (openui-render--insert (pcase trend ("up" (openui-render--glyph "↑" "^"))
-                                    ("down" (openui-render--glyph "↓" "v")) (_ trend))
-                            (pcase trend ("up" 'openui-success) ("down" 'openui-error))))
+      (openui-render--insert
+       (concat (pcase direction ("up" (openui-render--glyph "↑" "^"))
+                      ("down" (openui-render--glyph "↓" "v")) (_ ""))
+               " " (openui-render--text change) "%")
+       (pcase direction ("up" 'openui-success) ("down" 'openui-error))))
     (insert "\n")
     (openui-render-line (openui-render--prop "subtext") 'openui-muted)))
 
@@ -363,8 +374,8 @@
      (dolist (key '("title" "lhs" "rhs" "top" "bottom" "header" "body" "tag"))
        (openui-render--children key))
      (when-let ((footer (openui-render--prop "footer")))
-       (openui-render-child (gethash "left" footer))
-       (openui-render-child (gethash "right" footer))))))
+       (openui-render-child (gethash "price" footer))
+       (openui-render-child (gethash "button" footer))))))
 
 (defun openui-render--option ()
   "Draw a choice item used as a standalone component."
@@ -412,7 +423,7 @@
     (openui-render--step "StepsItem")
     (openui-render--carousel "Carousel")
     (openui-render--separator "Separator")
-    ((lambda () (openui-render--flow (openui-render--prop "tags") t "")) "TagBlock")
+    (openui-render--tag-block "TagBlock")
     (openui-render--tag "Tag")
     (openui-render--icon "Icon")
     (openui-render--entities "EntityList")

@@ -113,6 +113,41 @@
         (openui-render-test--press "[Open site]")
         (should (equal opened "https://example.org"))))))
 
+(ert-deftest openui-view-card-footer-icons-tags-and-metric-trends ()
+  (let ((openui-ascii t))
+    (openui-render-test--view
+        (concat "root = CompositeCardItem(null, IconText(Icon(\"calendar\"), \"neutral\", \"md\", "
+                "\"Schedule\", null, true, \"horizontal\"), "
+                "[MetricIndicatorInline(\"42\", \"Visits\", {direction:\"up\",value:3}), TagBlock([\"Open\", \"Today\"])], "
+                "{price:BoldText(\"text\", \"Free\", null, \"text\", \"md\"), button:Button(\"Reserve\")})")
+      (let (event)
+        (add-hook 'openui-to-assistant-functions (lambda (value) (setq event value)) nil t)
+        (openui-render-test--search "[calendar]")
+        (openui-render-test--search "42 ^ 3%")
+        (openui-render-test--search "[Open] [Today]")
+        (openui-render-test--search "Free")
+        (openui-render-test--press "[Reserve]")
+        (should (equal (gethash "humanFriendlyMessage" event) "Reserve"))))))
+
+(ert-deftest openui-view-carousel-keeps-selected-slide-across-streaming ()
+  (let* ((parser (openui-parser-create))
+         (program (openui-parser-push
+                   parser (concat "root = Carousel([earlierSlide, [TextContent(\"First\")], "
+                                  "[earlierItem, TextContent(\"Second\")]])\n"))))
+    (openui-render-test--view program
+      (openui-render-test--search "First")
+      (openui-render-test--press "[Next]")
+      (openui-render-test--search "Second")
+      (openui-runtime-load
+       runtime (openui-parser-push
+                parser (concat "earlierSlide = [TextContent(\"Incoming slide\")]\n"
+                               "earlierItem = TextContent(\"Incoming item\")\n")))
+      (openui-render-test--search "3/3")
+      (openui-render-test--search "Incoming item")
+      (openui-render-test--search "Second")
+      (openui-render-test--press "[Previous]")
+      (openui-render-test--search "First"))))
+
 (ert-deftest openui-view-choice-controls-and-editable-cells ()
   (openui-render-test--view
       (concat "root = Stack([choice, checks, radio, slider, sheets])\n"
