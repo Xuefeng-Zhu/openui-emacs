@@ -34,7 +34,10 @@
 
 (defun openui-smoke--clean-output (output)
   "Assert that package activation reports no problems in OUTPUT."
-  (let ((case-fold-search t))
+  (let ((case-fold-search t)
+        ;; Ignore installation notices from relocated Emacs builds.
+        (output (replace-regexp-in-string
+                 "^Warning: \\(?:arch-dependent data dir\\|Lisp directory\\) .*\n" "" output)))
     (should-not (string-match-p "\\_<\\(?:redefined\\|error\\|warning\\)\\_>" output))))
 
 (ert-deftest openui-smoke-readme-checkout-starts-in-an-empty-directory ()
