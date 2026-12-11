@@ -204,6 +204,22 @@
                                      "text")
                    "Body"))))
 
+(ert-deftest openui-edit-readds-a-deleted-statement-at-the-end ()
+  ;; The fallback entry follows statement order in upstream 1d57534.
+  (let* ((first "first = Stack([TextContent(\"First\")])")
+         (second "second = Stack([TextContent(\"Second\")])")
+         (readded "first = Stack([TextContent(\"Re-added\")])")
+         (source (concat first "\n" second))
+         (patch (concat "first = null\n" readded))
+         (runtime (openui-runtime-create)))
+    (openui-runtime-load runtime source)
+    (should (equal (openui-program-entry (openui-runtime-program runtime)) "first"))
+    (should (equal (openui-merge source patch) (concat second "\n" readded)))
+    (openui-runtime-apply-patch runtime patch)
+    (should (equal (openui-program-entry (openui-runtime-program runtime)) "second"))
+    (let ((children (openui-test--prop (openui-test--root runtime) "children")))
+      (should (equal (openui-test--prop (aref children 0) "text") "Second")))))
+
 (ert-deftest openui-edit-keeps-tool-declarations-and-their-dependencies ()
   (let* ((library (openui-conformance-library))
          (source (concat "root = Text(\"Before\")\n"

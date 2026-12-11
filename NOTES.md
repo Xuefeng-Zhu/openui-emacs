@@ -272,6 +272,10 @@ A throwing host function contributes a null array entry and one runtime
 diagnostic. The pinned evaluator also counts one entry for
 `@Count([@Upper("hi")])` when `Upper` throws.
 
+Patches apply repeated statements in source order. Deleting and re-adding
+the first of two stacks moves it behind the second, so the second stack
+becomes the fallback entry in both parsers.
+
 Streaming withholds unfinished state tokens from auto-declaration. A mounted
 regression compares both final state and the emitted form snapshot with batch.
 State defaults with host calls evaluate to null, and malformed headers are
