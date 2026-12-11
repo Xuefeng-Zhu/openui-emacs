@@ -80,13 +80,16 @@ A renderer can call `openui-render-child` for nested components and `openui-rend
 
 - Incremental parsing, diagnostics, state, bindings, actions, forms, and all nine validation rules.
 - Native renderers for all 84 bundled components, with keyboard controls, SVG charts on graphical displays, and text alternatives in terminal Emacs.
+- Sortable, paged tables with live component cells. Editable tables keep drafts until **Save Changes** and offer **Reset**.
+- Charts accept tabular query results and preserve missing values as gaps. Modal dialogs contain keyboard navigation, close with **Escape**, and return focus to the opener.
+- Markdown tables, task lists, autolinks, highlighted code, and keyboard-driven image previews.
 - Query and mutation loading, errors and retry when a host provides tools.
 - Live chat, patch merging, active-library system prompts, and offline replay.
 
 ## In progress
 
-- Full property-level parity with React UI, including layout and presentation options where Emacs uses a simpler native display.
-- Markdown extensions and richer native equivalents for web-specific widgets.
+- Card grids use compact text rows. Mixed-height layouts, CSS stretch, and the complete Lucide icon collection remain incomplete.
+- Markdown shows formulas as highlighted TeX source. Full CommonMark nesting, reference links, and mathematical typesetting remain incomplete.
 
 ## Tests
 

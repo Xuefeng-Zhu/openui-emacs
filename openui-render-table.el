@@ -164,12 +164,12 @@ Both functions receive a row and a column index; CELL also receives its width."
     (if (and draft (openui-json-equal (car draft) baseline)) (cdr draft) baseline)))
 
 (defun openui-render--reset-table (id)
-  "Discard pending changes to table ID."
+  "Reset the draft for table ID."
   (remhash (cons 'editable-draft id) openui-view--display-state)
   (openui-view-refresh))
 
 (defun openui-render--save-table (id)
-  "Save pending changes to table ID and emit the assistant event."
+  "Save the draft for table ID and emit the assistant event."
   (when-let* ((match (openui-runtime-find openui-view--runtime id #'openui-element-field))
               (field (openui-element-field (car match)))
               (baseline (openui-runtime-read-field openui-view--runtime field (cdr match)))
