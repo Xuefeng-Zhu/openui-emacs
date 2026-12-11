@@ -214,6 +214,38 @@
       (should (openui-runtime-click runtime (openui-element-identity (aref buttons 1))))
       (should (equal (gethash "$selected" (openui-runtime-state runtime)) "b")))))
 
+(ert-deftest openui-query-shares-identical-in-flight-and-settled-calls ()
+  (let* (requests
+         (cancelled 0)
+         (runtime (openui-runtime-create
+                   nil :provider (lambda (_tool _args resolve reject)
+                                   (push (cons resolve reject) requests)
+                                   (lambda () (cl-incf cancelled)))
+                   :schedule nil))
+         (source (concat "root = TextContent(\"\" + first.value + second.value)\n"
+                         "first = Query(\"read\", {a:1,b:2}, {value:0})\n"
+                         "second = Query(\"read\", {b:2,a:1}, {value:0})")))
+    (unwind-protect
+        (progn
+          (openui-runtime-load runtime source)
+          (should (= (length requests) 1))
+          (funcall (caar requests) (openui-object "value" 7))
+          (should (equal (openui-test--prop (openui-test--root runtime) "text") "77"))
+          (openui-runtime-load runtime (concat source "\nthird = Query(\"read\", {a:1,b:2}, {value:0})"))
+          (should (= (length requests) 1))
+          (openui--run-tool runtime "first" nil)
+          (openui--run-tool runtime "second" nil)
+          (should (= (length requests) 2))
+          (funcall (cdar requests) "Retry me")
+          (should (openui-runtime-retry runtime "second"))
+          (should (= (length requests) 3))
+          (openui-runtime-load runtime (concat source "\nfirst = null"))
+          (should (= cancelled 0))
+          (funcall (caar requests) (openui-object "value" 8))
+          (should (eq (openui--work-status (gethash "second" (openui-runtime-work runtime))) 'success))
+          (should (= (length requests) 3)))
+      (openui-runtime-close runtime))))
+
 (ert-deftest openui-query-waits-and-ignores-cancelled-results ()
   (let* (requests
          (library (openui-conformance-library))

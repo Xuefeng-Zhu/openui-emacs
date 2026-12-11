@@ -23,7 +23,11 @@
 
 (cl-defstruct openui--work
   "Lifecycle of a single query or mutation."
-  kind expr status data error fingerprint request cancel refresh)
+  kind expr status data error fingerprint request cancel refresh query)
+
+(cl-defstruct openui--query
+  "Shared request and result for the active queries with one fingerprint."
+  fingerprint members request cancel result)
 
 (cl-defstruct openui-field
   "A renderer's field descriptor, including a possible binding."
@@ -205,6 +209,13 @@ Return a function that removes the subscription."
   (let ((cancel (openui--work-cancel work)) (refresh (openui--work-refresh work)))
     (setf (openui--work-request work) nil (openui--work-cancel work) nil
           (openui--work-refresh work) nil)
+    (when-let ((query (openui--work-query work)))
+      (setf (openui--work-query work) nil
+            (openui--query-members query) (assq-delete-all work (openui--query-members query)))
+      (unless (openui--query-members query)
+        (let ((cancel (openui--query-cancel query)))
+          (setf (openui--query-request query) nil (openui--query-cancel query) nil)
+          (openui--cancel cancel))))
     (openui--cancel cancel)
     (openui--cancel refresh)))
 
@@ -377,42 +388,89 @@ Use the kind of WORK and its statement NAME for the diagnostic location."
     (puthash "toolName" tool diagnostic)
     diagnostic))
 
-(defun openui--request-tool (runtime name work args &optional done)
-  "Request WORK at NAME with ARGS from RUNTIME, optionally calling DONE."
-  (openui--cancel-work work)
-  (let* ((token (list 'request))
-         (tool (car args)) (params (cadr args))
+(defun openui--call-tool (runtime args resolve reject)
+  "Invoke a tool in RUNTIME with ARGS and callbacks RESOLVE and REJECT."
+  (let* ((tool (car args)) (params (cadr args))
          (provider (openui-runtime-provider runtime))
-         (function (openui--get (openui-runtime-tools runtime) tool))
-         (query (eq (openui--work-kind work) 'query)))
+         (function (openui--get (openui-runtime-tools runtime) tool)))
+    (condition-case err
+        (cond (provider (funcall provider tool params resolve reject))
+              (function (funcall resolve (funcall function params)) nil)
+              (t (funcall reject (concat "Unknown tool " tool) "tool-not-found") nil))
+      (openui-tool-not-found (funcall reject (error-message-string err) "tool-not-found") nil)
+      (openui-mcp-error (funcall reject (error-message-string err) "mcp-error") nil)
+      (error (funcall reject (error-message-string err)) nil))))
+
+(defun openui--request-mutation (runtime name work args &optional done)
+  "Request mutation WORK at NAME with ARGS, optionally calling DONE."
+  (openui--cancel-work work)
+  (let ((token (list 'request)))
     (setf (openui--work-request work) token (openui--work-status work) 'loading
-          (openui--work-error work) nil)
-    (unless query (setf (openui--work-data work) nil))
-    (cl-labels
-        ((complete (value diagnostic)
-           (when (and (eq token (openui--work-request work))
-                      (not (openui-runtime-closed runtime)))
-             (setf (openui--work-request work) nil (openui--work-cancel work) nil
-                   (openui--work-status work) (if diagnostic 'error 'success)
-                   (openui--work-error work) diagnostic)
-             (unless diagnostic (setf (openui--work-data work) (or value :null)))
-             (when query (openui--schedule-query runtime name work))
-             (openui--runtime-update runtime)
-             (when done (funcall done (not diagnostic)))))
-         (reject (message &optional code)
-           (complete nil (openui--tool-error runtime work name tool
-                                              (or code "tool-error") message))))
-      (condition-case err
-          (cond
-           (provider
-            (let ((cancel (funcall provider tool params (lambda (value) (complete value nil)) #'reject)))
-              (when (eq token (openui--work-request work))
-                (setf (openui--work-cancel work) cancel))))
-           (function (complete (funcall function params) nil))
-           (t (reject (concat "Unknown tool " tool) "tool-not-found")))
-        (openui-tool-not-found (reject (error-message-string err) "tool-not-found"))
-        (openui-mcp-error (reject (error-message-string err) "mcp-error"))
-        (error (reject (error-message-string err)))))
+          (openui--work-error work) nil (openui--work-data work) nil)
+    (cl-labels ((complete (value message &optional code)
+                  (when (and (eq token (openui--work-request work))
+                             (not (openui-runtime-closed runtime)))
+                    (setf (openui--work-request work) nil (openui--work-cancel work) nil
+                          (openui--work-status work) (if message 'error 'success)
+                          (openui--work-error work)
+                          (when message (openui--tool-error runtime work name (car args)
+                                                           (or code "tool-error") message)))
+                    (unless message (setf (openui--work-data work) (or value :null)))
+                    (openui--runtime-update runtime)
+                    (when done (funcall done (not message))))))
+      (let ((cancel (openui--call-tool runtime args (lambda (value) (complete value nil))
+                                      (lambda (message &optional code) (complete nil message code)))))
+        (when (eq token (openui--work-request work))
+          (setf (openui--work-cancel work) cancel))))
+    (openui--runtime-update runtime)))
+
+(defun openui--sync-query-result (runtime name work query tool)
+  "Apply shared QUERY status for TOOL to WORK at NAME in RUNTIME."
+  (pcase-let ((`(,value ,message ,code) (openui--query-result query)))
+    (if (openui--query-request query)
+        (progn
+          (setf (openui--work-status work) 'loading (openui--work-error work) nil)
+          (openui--cancel (openui--work-refresh work))
+          (setf (openui--work-refresh work) nil))
+      (setf (openui--work-status work) (if message 'error 'success)
+            (openui--work-error work)
+            (when message (openui--tool-error runtime work name tool (or code "tool-error") message)))
+      (unless message (setf (openui--work-data work) (or value :null)))
+      (openui--schedule-query runtime name work))))
+
+(defun openui--request-query (runtime name work args &optional refresh)
+  "Attach WORK at NAME in RUNTIME to the query for ARGS.
+With REFRESH, start another request once the shared request has settled."
+  (let* ((key (openui--work-fingerprint work))
+         (current (openui--work-query work))
+         (query (or (cl-loop for peer being the hash-values of (openui-runtime-work runtime)
+                             for entry = (openui--work-query peer)
+                             when (and entry (openui-json-equal key (openui--query-fingerprint entry)))
+                             return entry)
+                    (make-openui--query :fingerprint key))))
+    (unless (eq current query)
+      (openui--cancel-work work)
+      (setf (openui--work-query work) query)
+      (push (cons work name) (openui--query-members query)))
+    (cond
+     ((and (not (openui--query-request query)) (or refresh (not (openui--query-result query))))
+      (let ((token (list 'request)))
+        (setf (openui--query-request query) token)
+        (dolist (member (openui--query-members query))
+          (openui--sync-query-result runtime (cdr member) (car member) query (car args)))
+        (cl-labels ((complete (value message &optional code)
+                      (when (eq token (openui--query-request query))
+                        (setf (openui--query-request query) nil (openui--query-cancel query) nil
+                              (openui--query-result query) (list value message code))
+                        (dolist (member (openui--query-members query))
+                          (openui--sync-query-result runtime (cdr member) (car member) query (car args)))
+                        (openui--runtime-update runtime))))
+          (let ((cancel (openui--call-tool runtime args (lambda (value) (complete value nil))
+                                          (lambda (message &optional code) (complete nil message code)))))
+            (when (eq token (openui--query-request query))
+              (setf (openui--query-cancel query) cancel))))))
+     ((not (eq current query))
+      (openui--sync-query-result runtime name work query (car args))))
     (openui--runtime-update runtime)))
 
 (defun openui--reconcile-queries (runtime)
@@ -425,8 +483,8 @@ Use the kind of WORK and its statement NAME for the diagnostic location."
                    (key (openui--query-key runtime name args)))
               (unless (openui-json-equal key (openui--work-fingerprint work))
                 (setf (openui--work-fingerprint work) key)
-                (openui--request-tool runtime name work args)))
-          (when (openui--work-request work)
+                (openui--request-query runtime name work args)))
+          (when (openui--work-query work)
             (openui--cancel-work work)
             (setf (openui--work-status work) 'idle (openui--work-fingerprint work) nil)))))))
 
@@ -454,10 +512,10 @@ Coalesce reentrant calls."
       (when (openui--query-ready-p runtime name)
         (let ((args (openui--tool-args runtime name work)))
           (setf (openui--work-fingerprint work) (openui--query-key runtime name args))
-          (openui--request-tool runtime name work args)))
+          (openui--request-query runtime name work args t)))
       (when done (funcall done t)))
      ((eq (openui--work-status work) 'loading) (when done (funcall done nil)))
-     (t (openui--request-tool runtime name work (openui--tool-args runtime name work) done)))))
+     (t (openui--request-mutation runtime name work (openui--tool-args runtime name work) done)))))
 
 (defun openui-runtime-retry (runtime name)
   "Retry the failed tool statement NAME in RUNTIME."
