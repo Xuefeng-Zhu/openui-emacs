@@ -229,17 +229,26 @@
     ('access (list 'access (funcall fun (nth 1 expr)) (funcall fun (nth 2 expr)) (nth 3 expr)))
     (_ expr)))
 
+(defun openui--each-binder (expr)
+  "Read the local name from an Each binder expression EXPR."
+  (let ((name (nth 1 expr)))
+    (when (and (stringp name) (not (string-empty-p name))
+               (or (eq (car expr) 'literal)
+                   (and (eq (car expr) 'ref) (not (openui--state-name-p name)))))
+      name)))
+
 (defun openui--references (expr &optional locals)
   "Return the free names referenced in EXPR under LOCALS."
   (pcase (car expr)
     ('ref (unless (member (nth 1 expr) locals) (list (nth 1 expr))))
     ('assign (cons (nth 1 expr) (openui--references (nth 2 expr) locals)))
     ('call
-     (let* ((args (nth 3 expr)) (variable (nth 1 args)))
-       (if (and (nth 2 expr) (equal (nth 1 expr) "Each") (eq (car variable) 'literal)
-                (stringp (nth 1 variable)))
+     (let* ((args (nth 3 expr))
+            (binder (and (nth 2 expr) (equal (nth 1 expr) "Each")
+                         (openui--each-binder (nth 1 args)))))
+       (if binder
            (append (openui--references (nth 0 args) locals)
-                   (openui--references (nth 2 args) (cons (nth 1 variable) locals))
+                   (openui--references (nth 2 args) (cons binder locals))
                    (cl-mapcan (lambda (arg) (openui--references arg locals)) (nthcdr 3 args)))
          (cl-mapcan (lambda (arg) (openui--references arg locals)) args))))
     (_ (let (names)

@@ -235,16 +235,33 @@
                    '("root")))))
 
 (ert-deftest openui-each-captures-deferred-action-scope ()
-  (let ((runtime (openui-runtime-create (openui-conformance-library))))
-    (openui-runtime-load
-     runtime (concat "root = Stack(@Each([{id: \"a\"}, {id: \"b\"}], \"item\", "
-                     "Button(item.id, @Set($selected, item.id))))"))
-    (let ((buttons (openui-test--prop (openui-test--root runtime) "children")))
-      (should (= (length buttons) 2))
-      (should-not (equal (openui-element-identity (aref buttons 0))
-                         (openui-element-identity (aref buttons 1))))
-      (should (openui-runtime-click runtime (openui-element-identity (aref buttons 1))))
-      (should (equal (gethash "$selected" (openui-runtime-state runtime)) "b")))))
+  (dolist (binder '("item" "\"item\""))
+    (let ((runtime (openui-runtime-create (openui-conformance-library))))
+      (openui-runtime-load
+       runtime (format (concat "root = Stack(@Each([{id: \"a\"}, {id: \"b\"}], %s, "
+                               "Button(item.id, @Set($selected, item.id))))") binder))
+      (should-not (openui-program-unresolved (openui-runtime-program runtime)))
+      (let ((buttons (openui-test--prop (openui-test--root runtime) "children")))
+        (should (= (length buttons) 2))
+        (should-not (equal (openui-element-identity (aref buttons 0))
+                           (openui-element-identity (aref buttons 1))))
+        (should (openui-runtime-click runtime (openui-element-identity (aref buttons 1))))
+        (should (equal (gethash "$selected" (openui-runtime-state runtime)) "b"))))))
+
+(ert-deftest openui-each-bare-and-quoted-binders-have-lexical-scope ()
+  ;; Both binder forms work in upstream 1d57534.
+  (dolist (binder '("i" "\"i\""))
+    (let* ((runtime (openui-runtime-create (openui-conformance-library)))
+           (frame (openui-runtime-load
+                   runtime
+                   (format (concat "root = Stack([Text(\"\" + @Count(@Each([1,2], %1$s, i))), "
+                                   "Text(\"\" + @First(@Each([7], %1$s, "
+                                   "@First(@Each([i + 1], %1$s, i + 1)) + i)))])")
+                           binder)))
+           (children (openui-test--prop (openui-frame-root frame) "children")))
+      (should-not (openui-program-unresolved (openui-frame-program frame)))
+      (should (equal (openui-test--prop (aref children 0) "text") "2"))
+      (should (equal (openui-test--prop (aref children 1) "text") "16")))))
 
 (ert-deftest openui-mcp-provider-adapts-call-tool-and-result-envelopes ()
   (let* (request reply

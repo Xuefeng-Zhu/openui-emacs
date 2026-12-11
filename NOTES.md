@@ -276,6 +276,12 @@ Patches apply repeated statements in source order. Deleting and re-adding
 the first of two stacks moves it behind the second, so the second stack
 becomes the fallback entry in both parsers.
 
+`@Each` accepts bare identifiers and quoted binders. Both forms count two
+items and capture deferred row actions, matching the pinned evaluator.
+Nested binders shadow the outer binder within the inner template. In the
+shadowing regression Emacs returns 16, while upstream's substitution yields
+7 for bare binders and 15 for quoted binders.
+
 Streaming withholds unfinished state tokens from auto-declaration. A mounted
 regression compares both final state and the emitted form snapshot with batch.
 State defaults with host calls evaluate to null, and malformed headers are

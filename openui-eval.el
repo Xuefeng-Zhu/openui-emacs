@@ -521,8 +521,8 @@ Use COMPONENT to select the schema for a component parameter."
     (cond
      ((equal name "Each")
       (let ((items (openui--value evaluator (nth 0 args) context))
-            (variable (openui--value evaluator (nth 1 args) context)) out)
-        (when (and (vectorp items) (stringp variable))
+            (variable (openui--each-binder (nth 1 args))) out)
+        (when (and (vectorp items) variable)
           (cl-loop for item across items for index from 0 do
                    (let ((child (openui--context-at context index)))
                      (push (cons variable item) (openui--context-locals child))
