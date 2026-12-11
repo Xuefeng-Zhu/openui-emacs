@@ -1,0 +1,116 @@
+# OpenUI for Emacs
+
+OpenUI renders model-generated [OpenUI Lang](https://github.com/thesysdev/openui/blob/1d57534/spec/language.md) in native Emacs buffers. Chat replies can include controls, forms, charts and tables that appear as the model streams them. The package requires Emacs 29.1 or later and uses built-in Elisp libraries.
+
+## Install
+
+Choose one installation method.
+
+**package-vc, Emacs 29.1 or later**
+
+```elisp
+(require 'package-vc)
+(package-vc-install "https://github.com/Xuefeng-Zhu/openui-emacs" nil 'Git 'openui)
+```
+
+The last argument tells Emacs to use `openui.el` as the package's main file.
+
+**use-package, Emacs 30 or later**
+
+```elisp
+(use-package openui
+  :vc (:url "https://github.com/Xuefeng-Zhu/openui-emacs" :vc-backend Git)
+  :commands (openui-chat openui-demo openui-chat-offline))
+```
+
+**straight.el**
+
+```elisp
+(straight-use-package
+ '(openui :type git :host github :repo "Xuefeng-Zhu/openui-emacs"
+          :files ("*.el" "spec" "examples")))
+(require 'openui)
+```
+
+## Try the demos
+
+Run `M-x openui-demo` to watch a sample response populate a standalone view. Use **TAB** and **S-TAB** to move between controls and **RET** to activate them. Run `M-x openui-chat-offline` to replay a bundled chat response through the same streaming code as live chat. Both demos run without an API key.
+
+## Chat with Nebius
+
+Add an entry to an Auth Source file such as `~/.authinfo.gpg`, replacing the placeholder with your API key.
+
+```text
+machine api.tokenfactory.nebius.com login openui password YOUR_API_KEY
+```
+
+Set the endpoint and model directly or use `M-x customize-group RET openui RET`.
+
+```elisp
+(setq openui-llm-base-url "https://api.tokenfactory.nebius.com/v1"
+      openui-llm-model "Qwen/Qwen3-30B-A3B-Instruct-2507")
+```
+
+Run `M-x openui-chat` and type a request such as “Show weekly coffee sales as a chart and table, with a feedback form.” **RET** sends the request and **C-j** inserts a newline. Use **M->** to return to the composer. **C-g** cancels a response, **C-c C-r** retries a failure, and **C-c C-s** shows the assistant source for the reply at point.
+
+OpenUI looks up the API key by endpoint host. It uses asynchronous curl when available and Emacs' built-in URL library otherwise. Set `openui-chat-edit-mode` to enable live patches to the previous view.
+
+## Define a component
+
+Register a schema and a renderer with the runtime's library. The schema's property order determines the component's positional arguments and appears in the generated prompt.
+
+```elisp
+(require 'openui)
+(let ((runtime (openui-runtime-create)))
+  (openui-define-component
+   "StatusBox"
+   (openui-object "type" "object"
+                  "properties" (openui-object "label" (openui-object "type" "string"))
+                  "required" ["label"])
+   (lambda (props)
+     (openui-render-line (gethash "label" props) 'openui-heading))
+   (openui-runtime-library runtime))
+  (openui-runtime-load runtime "root = StatusBox(\"Ready\")")
+  (pop-to-buffer (openui-view-mount runtime)))
+```
+
+A renderer can call `openui-render-child` for nested components and `openui-render-button` for native controls. Hosts can supply a tool provider for queries and mutations.
+
+## Implemented
+
+- Incremental parsing, diagnostics, state, bindings, actions, forms, and all nine validation rules.
+- Native renderers for all 84 bundled components, with keyboard controls, SVG charts on graphical displays, and text alternatives in terminal Emacs.
+- Query and mutation loading, errors and retry when a host provides tools.
+- Live chat, patch merging, active-library system prompts, and offline replay.
+
+## In progress
+
+- Full property-level parity with React UI, including layout and presentation options where Emacs uses a simpler native display.
+- Markdown extensions and richer native equivalents for web-specific widgets.
+
+## Tests
+
+From a checkout, run `make test`, `make compile`, and `make checkdoc`. Set `EMACS=/path/to/emacs` to select a binary. To run the suites without Make, use these commands from the repository root.
+
+```sh
+emacs -Q --batch -L . -l tests/openui-test.el -l tests/openui-render-test.el \
+  -l tests/openui-prompt-test.el -l tests/openui-llm-test.el \
+  -l tests/openui-chat-test.el -f ert-run-tests-batch-and-exit
+emacs -Q --batch -L . -l tests/openui-conformance.el -f openui-conformance-run
+emacs -Q --batch -L . --eval '(setq byte-compile-error-on-warn t load-prefer-newer t)' \
+  -f batch-byte-compile openui*.el
+emacs -Q --batch -L . -l tests/openui-checkdoc.el -- openui*.el tests/*.el examples/*.el
+```
+
+The conformance runner compares fixture paths and bytes when the upstream checkout is present as `../openui`. CI checks out `thesysdev/openui` at `1d57534` and runs ERT, conformance, strict byte compilation, Checkdoc, and package-lint on Emacs 29.1, 30.1, and snapshot.
+
+| OpenUI Lang 1.0 suite | Passing |
+| --- | ---: |
+| Level 1 programs | 59 / 59 |
+| Level 2 headless interactions | 12 / 12 |
+| Streaming fixtures | 4 / 4 across 410 chunkings |
+| Official fixture paths and bytes | 144 / 144 |
+
+## Credits and licenses
+
+OpenUI for Emacs is [MIT licensed](LICENSE). Thesys Inc. publishes the OpenUI Lang specification, LibrarySpec, and conformance fixtures under MIT. See the [upstream specification](https://github.com/thesysdev/openui/tree/1d57534/spec), [bundled spec notice](spec/LICENSE), and [fixture notice](tests/fixtures/LICENSE).
