@@ -245,7 +245,8 @@ checkout is present. [Makefile](Makefile), [Fixture MIT notice](tests/fixtures/L
 | OpenUI Lang 1.0 Level 1 programs | 59 / 59 |
 | OpenUI Lang 1.0 Level 2 headless interactions | 12 / 12 |
 | Streaming fixtures across 410 chunkings | 4 / 4 |
-| ERT tests | 58 / 58 |
+| ERT tests | 100 / 100 |
+| Package-vc and README smoke tests | 2 / 2 |
 | Upstream fixture paths and bytes | 144 / 144 |
 
 ## Judging report fixes
@@ -255,10 +256,13 @@ from the local checkout in a temporary profile. Both demo commands autoload
 and print their completed views in batch. The README checkout recipe starts
 with `git clone` and `cd`.
 
-The round 2 install smoke test copies the full package working tree.
-It reproduces the reported duplicate ERT definition without `.elpaignore`.
-The installed package skips compilation of development scripts, tests, and
-the standalone streaming example while retaining both demos and the schema.
+The round 2 smoke test installs from a copy of the full package working tree
+in a clean profile. It checks that the development sources are in the copy,
+that activation reports no warnings or errors, and that a fresh Emacs process
+loads both demo autoloads from that checkout. Without `.elpaignore`, the full
+layout reproduced the reported duplicate ERT definition. The installed
+package skips compilation of development scripts, tests, and the standalone
+streaming example while retaining both demos and the schema.
 
 Mounted inputs follow patched defaults after stream completion, including
 after reset. User writes and hydrated values keep their overrides. The four
