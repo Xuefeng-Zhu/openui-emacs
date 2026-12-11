@@ -266,6 +266,28 @@
     (should (button-at (openui-render-test--search "Details")))
     (openui-render-test--search "4")))
 
+(ert-deftest openui-view-validates-primary-submissions-but-allows-cancel-and-reset ()
+  (openui-render-test--view
+      (concat "$didCancel = false\n$field = \"\"\n"
+              "root = Form(\"contact\", Buttons([cancel, reset, set, submit]), "
+              "[FormControl(\"Name\", Input(\"name\", null, \"text\", {required:true}, $field))])\n"
+              "cancel = Button(\"Cancel\", @Set($didCancel,true), \"secondary\")\n"
+              "reset = Button(\"Reset\", @Reset($didCancel), \"secondary\")\n"
+              "set = Button(\"Set\", @Set($didCancel,true), \"primary\")\n"
+              "submit = Button(\"Submit\", @ToAssistant(\"sent\"), \"primary\")")
+    (let (events)
+      (add-hook 'openui-to-assistant-functions (lambda (event) (push event events)) nil t)
+      (openui-render-test--press "[Cancel]")
+      (should (eq (gethash "$didCancel" (openui-runtime-state runtime)) t))
+      (openui-render-test--press "[Reset]")
+      (should (eq (gethash "$didCancel" (openui-runtime-state runtime)) :false))
+      (openui-render-test--press "[Set]")
+      (should (eq (gethash "$didCancel" (openui-runtime-state runtime)) t))
+      (should-not (string-match-p "This field is required" (buffer-string)))
+      (openui-render-test--press "[Submit]")
+      (openui-render-test--search "This field is required")
+      (should-not events))))
+
 (ert-deftest openui-view-actions-and-inline-validation ()
   (openui-render-test--view
       (concat "root = Form(\"contact\", Buttons([send, link]), [FormControl(\"Address\", email, \"Hint\")])\n"

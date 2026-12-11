@@ -721,14 +721,27 @@ A pending mutation pauses the plan.  A query refresh and a host event do not."
       (cond
        ((or (openui-runtime-closed runtime) (not (openui-program-final (openui-runtime-program runtime)))
             (not (or (openui-action-p action) (hash-table-p action)))) (finish nil))
-       ((not (openui--validate-form runtime form (openui-runtime-fields runtime form)))
-        (openui--runtime-update runtime) (finish nil))
        (t
         (when (openui-runtime-interaction-errors runtime)
           (setf (openui-runtime-interaction-errors runtime) nil)
           (openui--runtime-update runtime))
         (if (hash-table-p action) (finish (openui--dispatch-object runtime action form))
           (advance t)))))))
+
+(defun openui--button-validates-p (runtime element action)
+  "Return non-nil if ELEMENT should validate before dispatching ACTION in RUNTIME."
+  (and (equal (openui-element-type element) "Button")
+       (equal (gethash "variant" (openui-element-props element) "primary") "primary")
+       (or (not (openui-action-p action))
+           (seq-some
+            (lambda (step)
+              (pcase (openui-step-name step)
+                ((or "Set" "Reset" "OpenUrl") nil)
+                ("Run"
+                 (let ((work (gethash (car (openui-step-args step)) (openui-runtime-work runtime))))
+                   (and work (eq (openui--work-kind work) 'mutation))))
+                (_ t)))
+            (openui-action-steps action)))))
 
 (defun openui-runtime-activate (runtime element &optional form done)
   "Activate the action on ELEMENT in FORM using RUNTIME and optional DONE callback."
@@ -739,7 +752,15 @@ A pending mutation pauses the plan.  A query refresh and a host event do not."
                            "ToAssistant" (list (openui--string (or (gethash "label" props)
                                                                   (gethash "text" props)
                                                                   (gethash "name" props)))))))))
-    (openui-runtime-dispatch runtime action form done)))
+    (cond
+     ((and (not (openui-runtime-closed runtime))
+           (openui-program-final (openui-runtime-program runtime))
+           (openui--button-validates-p runtime element action)
+           (not (openui--validate-form runtime form (openui-runtime-fields runtime form))))
+      (openui--runtime-update runtime)
+      (when done (funcall done nil))
+      nil)
+     (t (openui-runtime-dispatch runtime action form done)))))
 
 (defun openui-runtime-click (runtime id &optional done)
   "Activate rendered button ID in RUNTIME and call DONE with the outcome."
