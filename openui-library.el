@@ -12,6 +12,10 @@
 (require 'seq)
 (require 'subr-x)
 
+(defgroup openui nil
+  "Native client for OpenUI Lang."
+  :group 'applications)
+
 (cl-defstruct openui-library
   "A loaded LibrarySpec with indexed signatures."
   root components functions actions definitions spec)

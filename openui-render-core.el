@@ -11,10 +11,6 @@
 (require 'openui-runtime)
 (require 'wid-edit)
 
-(defgroup openui nil
-  "Native views for OpenUI Lang."
-  :group 'applications)
-
 (defcustom openui-ascii nil
   "Use ASCII for boxes and charts even when Unicode is displayable."
   :type 'boolean
