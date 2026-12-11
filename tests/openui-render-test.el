@@ -260,6 +260,17 @@
         (should (equal (get-text-property (point-min) 'display) '(image :type png)))
         (should (equal (get-text-property (point-min) 'help-echo) "Map legend"))))))
 
+(ert-deftest openui-view-single-slice-svg-uses-a-complete-circle ()
+  (let (svg)
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+              ((symbol-function 'svg-image) (lambda (dom &rest _) (setq svg dom) '(image :type svg))))
+      (dolist (variant '("pie" "donut"))
+        (openui-render-test--view (format "root = PieChart([\"All\", \"Other\"], [5, 0], \"%s\")" variant)
+          (let ((circle (car (dom-by-tag svg 'circle))))
+            (should circle)
+            (should (equal (equal (dom-attr circle 'fill) "none") (equal variant "donut")))
+            (should (string-match-p "All 5" (get-text-property (point-min) 'openui-description)))))))))
+
 (ert-deftest openui-view-render-error-keeps-last-good-buffer ()
   (let* ((library (openui-library-load (expand-file-name "spec/library.json" openui--package-directory)))
          (runtime (openui-runtime-create library))

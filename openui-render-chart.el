@@ -139,6 +139,7 @@ Include ZERO in the range when it is non-nil."
   (let* ((magnitudes (mapcar (lambda (v) (max 0 v)) values))
          (total (apply #'+ magnitudes))
          (angle (- (/ float-pi 2)))
+         (wedge (and (equal kind "PieChart") (not (equal (gethash "variant" props) "donut"))))
          (offset 22.0))
     (when (> total 0)
       (cl-loop for value in magnitudes for index from 0 when (> value 0) do
@@ -153,19 +154,20 @@ Include ZERO in the range when it is non-nil."
                    (let* ((radius (if (equal kind "RadialChart")
                                       (- 73 (* index (/ 48.0 (max 1 (length magnitudes))))) 70))
                           (to (+ angle (* fraction 2 float-pi)))
-                          (start (openui-render--chart-polar angle radius))
-                          (end (openui-render--chart-polar (min to (+ angle 6.28318)) radius))
-                          (wedge (and (equal kind "PieChart")
-                                      (not (member (gethash "variant" props) '("donut" "doughnut")))))
-                          (path (format "%s %.3f %.3f A %.2f %.2f 0 %d 1 %.3f %.3f%s"
-                                        (if wedge "M 210 90 L" "M") (car start) (cdr start) radius radius
-                                        (if (> fraction 0.5) 1 0) (car end) (cdr end)
-                                        (if wedge " Z" ""))))
-                     (dom-append-child svg (dom-node 'path
-                                                (list (cons 'd path)
-                                                      (cons 'fill (if wedge color "none"))
-                                                      (cons 'stroke color)
-                                                      (cons 'stroke-width (if wedge 1 7)))))
+                          (fill (if wedge color "none"))
+                          (stroke-width (if wedge 1 7)))
+                     ;; An SVG arc with identical endpoints draws nothing.
+                     (if (= fraction 1.0)
+                         (svg-circle svg 210 90 radius :fill fill :stroke color :stroke-width stroke-width)
+                       (let* ((start (openui-render--chart-polar angle radius))
+                              (end (openui-render--chart-polar to radius))
+                              (path (format "%s %.6f %.6f A %.2f %.2f 0 %d 1 %.6f %.6f%s"
+                                            (if wedge "M 210 90 L" "M") (car start) (cdr start) radius radius
+                                            (if (> fraction 0.5) 1 0) (car end) (cdr end)
+                                            (if wedge " Z" ""))))
+                         (dom-append-child svg (dom-node 'path (list (cons 'd path) (cons 'fill fill)
+                                                                    (cons 'stroke color)
+                                                                    (cons 'stroke-width stroke-width))))))
                      (unless (equal kind "RadialChart") (setq angle to))))))))))
 
 (defun openui-render--chart-scatter (svg data)
