@@ -351,6 +351,31 @@
       (kill-buffer buffer)
       (openui-runtime-close runtime))))
 
+(ert-deftest openui-view-bound-callout-dismisses-and-cancels ()
+  (let (callback cancelled
+        (source "root = Callout(\"info\", \"Temporary\", \"Message\", $visible)\n$visible = true"))
+    (openui-render-test--view source
+      (openui--reconcile-dismissals runtime (current-buffer) nil)
+      (setf (openui-runtime-schedule runtime)
+            (lambda (delay function)
+              (should (= delay 3))
+              (setq callback function)
+              (lambda () (setq cancelled t))))
+      (openui-view-refresh)
+      (openui-render-test--search "Temporary")
+      (should callback)
+      (let ((first callback))
+        (openui-view-refresh)
+        (should (eq first callback)))
+      (funcall callback)
+      (should (eq :false (gethash "$visible" (openui-runtime-state runtime))))
+      (should-not (string-match-p "Temporary" (buffer-string)))
+      (openui-runtime-set runtime "$visible" t)
+      (openui-runtime-load runtime "root = TextContent(\"Replacement\")")
+      (should cancelled)
+      (funcall callback)
+      (should (eq t (gethash "$visible" (openui-runtime-state runtime)))))))
+
 (ert-deftest openui-view-tools-offer-retry ()
   (let* (requests
          (runtime (openui-runtime-create

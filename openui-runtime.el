@@ -17,7 +17,7 @@
 (cl-defstruct (openui-runtime (:constructor openui--make-runtime))
   "Host-independent instance of a mounted OpenUI program."
   library program source frame state defaults initialized written
-  forms field-errors functions provider tools work enabled
+  forms field-errors functions provider tools work enabled dismissals
   on-event on-errors last-errors interaction-errors render-error last-view
   schedule collate listeners event-listeners epoch updating dirty closed)
 
@@ -60,6 +60,7 @@ COLLATE compares two strings, returning a negative, zero, or positive number."
      :state state :initialized (copy-hash-table state) :defaults (openui-object)
      :written (openui-object) :forms forms :field-errors (openui-object) :functions functions
      :provider provider :tools tools :work (openui-object) :enabled (or provider tools)
+     :dismissals (make-hash-table :test #'eq)
      :on-event on-event :on-errors on-errors :last-errors [] :schedule schedule :collate collate
      :epoch 0)))
 
@@ -288,7 +289,38 @@ SOURCE may be program text or an OpenUI program from a streaming parser."
         (openui-runtime-listeners runtime) nil
         (openui-runtime-event-listeners runtime) nil)
   (cl-incf (openui-runtime-epoch runtime))
+  (let ((dismissals (openui-runtime-dismissals runtime)))
+    (maphash (lambda (_owner requests)
+               (maphash (lambda (_name request) (openui--cancel (cdr request))) requests)
+               (clrhash requests))
+             dismissals)
+    (clrhash dismissals))
   (maphash (lambda (_name work) (openui--cancel-work work)) (openui-runtime-work runtime)))
+
+(defun openui--reconcile-dismissals (runtime owner names)
+  "Schedule visible Callout bindings NAMES for view OWNER of RUNTIME."
+  (let ((dismissals (openui-runtime-dismissals runtime))
+        (schedule (openui-runtime-schedule runtime)))
+    (when-let ((requests (or (gethash owner dismissals)
+                             (and names (puthash owner (openui-object) dismissals)))))
+      (maphash (lambda (name request)
+                 (unless (member name names)
+                   (remhash name requests)
+                   (openui--cancel (cdr request))))
+               requests)
+      (when (and schedule (not (openui-runtime-closed runtime)))
+        (dolist (name names)
+          (unless (gethash name requests)
+            (let ((request (list nil)))
+              (puthash name request requests)
+              (setcdr request
+                      (funcall schedule 3
+                               (lambda ()
+                                 (when (eq request (gethash name requests))
+                                   (remhash name requests)
+                                   (openui-runtime-set runtime name :false)))))))))
+      (when (= 0 (hash-table-count requests))
+        (remhash owner dismissals)))))
 
 (defun openui--tool-args (runtime name work)
   "Evaluate the tool name and arguments of WORK named NAME in RUNTIME."

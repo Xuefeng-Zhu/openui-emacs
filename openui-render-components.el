@@ -107,7 +107,7 @@ Use a recessed border when SUNK is non-nil."
 
 (defun openui-render--callout ()
   "Draw a callout with its tone and description."
-  (when (eq t (openui-runtime-read openui-render--runtime (openui-render--prop "visible" t)))
+  (when (openui-render--callout-visible-p (openui-render--prop "visible"))
     (let* ((variant (openui-render--prop "variant" "info"))
            (face (pcase variant
                    ("success" 'openui-success)
@@ -120,6 +120,11 @@ Use a recessed border when SUNK is non-nil."
                                           " — ") face)
          (when-let ((body (openui-render--prop "description")))
            (openui-markdown-insert body)))))))
+
+(defun openui-render--callout-visible-p (binding)
+  "Return whether a Callout with BINDING is visible."
+  (or (not (openui-binding-p binding))
+      (member (openui-runtime-read openui-render--runtime binding) '(t "true"))))
 
 (defun openui-render--image-received (status view cache url section)
   "Save image bytes from URL in CACHE owned by VIEW, using retrieval STATUS.

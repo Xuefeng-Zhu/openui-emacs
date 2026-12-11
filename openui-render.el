@@ -17,7 +17,7 @@ Functions run in the OpenUI view buffer."
 
 (cl-defstruct openui-view--plan
   "Presentation of a complete frame, including occurrence boundaries."
-  parts regions cache display-state image-requests)
+  parts regions cache display-state image-requests dismissals)
 
 (cl-defstruct openui-view--fragment
   "A live fragment with its planned contents, bounds, and optional widget."
@@ -50,6 +50,7 @@ Functions run in the OpenUI view buffer."
 (defvar openui-render--parts)
 (defvar openui-render--regions)
 (defvar openui-render--count)
+(defvar openui-render--dismissals)
 
 ;;;###autoload
 (defun openui-define-component (name props renderer &optional library)
@@ -149,6 +150,10 @@ LIBRARY defaults to the bundled library.  Return NAME."
 
 (defun openui-render--flatten (element)
   "Add ELEMENT and its visible descendants to the frame plan."
+  (when (equal (openui-element-type element) "Callout")
+    (let ((binding (gethash "visible" (openui-element-props element))))
+      (when (and (openui-binding-p binding) (openui-render--callout-visible-p binding))
+        (cl-pushnew (openui-binding-name binding) openui-render--dismissals :test #'equal))))
   (let ((start openui-render--count))
     (dolist (slot (openui-render--template element))
       (if (openui-render--part-p slot) (openui-render--push-part slot)
@@ -192,7 +197,7 @@ LIBRARY defaults to the bundled library.  Return NAME."
         (openui-render--graphic (display-graphic-p))
         (openui-render--display-state (copy-hash-table openui-view--display-state))
         (openui-render--image-cache openui-view--images)
-        (openui-render--image-requests nil)
+        (openui-render--image-requests nil) (openui-render--dismissals nil)
         (openui-render--old-cache (and openui-view--plan (openui-view--plan-cache openui-view--plan)))
         (openui-render--new-cache (openui-object))
         (openui-render--parts nil) (openui-render--regions nil) (openui-render--count 0)
@@ -206,7 +211,8 @@ LIBRARY defaults to the bundled library.  Return NAME."
     (make-openui-view--plan :parts (nreverse openui-render--parts)
                             :regions openui-render--regions :cache openui-render--new-cache
                             :display-state openui-render--display-state
-                            :image-requests openui-render--image-requests)))
+                            :image-requests openui-render--image-requests
+                            :dismissals openui-render--dismissals)))
 
 (defun openui-view--diagnostic-text (diagnostic)
   "Format DIAGNOSTIC for an OpenUI view."
@@ -363,6 +369,8 @@ LIBRARY defaults to the bundled library.  Return NAME."
     (openui-view--apply-plan)
     (force-mode-line-update)
     (when plan
+      (openui--reconcile-dismissals openui-view--runtime (or openui-view--section (current-buffer))
+                                    (openui-view--plan-dismissals plan))
       (dolist (url (openui-view--plan-image-requests plan))
         (openui-render--request-image (current-buffer) openui-view--images url
                                      openui-view--section)))))
@@ -495,6 +503,8 @@ Use the same widget notification and runtime binding as keyboard edits."
 
 (defun openui-view--detach ()
   "Remove this view's subscriptions."
+  (when openui-view--runtime
+    (openui--reconcile-dismissals openui-view--runtime (current-buffer) nil))
   (when openui-view--unsubscribe
     (funcall openui-view--unsubscribe)
     (setq openui-view--unsubscribe nil))
