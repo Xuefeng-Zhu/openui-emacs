@@ -274,6 +274,15 @@
     (openui-render-test--press "[Previous page]")
     (openui-render-test--search "Edited")))
 
+(ert-deftest openui-view-icons-use-native-glyphs-and-category-fallback ()
+  (cl-letf (((symbol-function 'char-displayable-p) (lambda (&rest _) t)))
+    (openui-render-test--view
+        "root = Stack([Icon(\"circle-check\"), Icon(\"unknown-symbol\", \"finance\")])"
+      (should (equal (get-text-property (openui-render-test--search "[circle-check]") 'display) "✓"))
+      (let ((position (openui-render-test--search "[unknown-symbol]")))
+        (should (equal (get-text-property position 'display) "$"))
+        (should (equal (get-text-property position 'openui-description) "finance icon: unknown-symbol"))))))
+
 (ert-deftest openui-view-modal-traps-focus-and-restores-opener ()
   (openui-render-test--view
       (concat "root = Stack([Button(\"Launch\", @Set($open, true)), modal, Button(\"Outside\")])\n"

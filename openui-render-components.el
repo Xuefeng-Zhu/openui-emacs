@@ -438,13 +438,50 @@ Constrain its display to SIZE pixels when provided."
                                         size)))
     (openui-render-line subtext (delq nil (list (or tone 'openui-muted) size)))))
 
+(defconst openui-render--icon-glyphs
+  '(("check" . "✓") ("circle-check" . "✓") ("x" . "×") ("plus" . "+")
+    ("minus" . "−") ("arrow-right" . "→") ("arrow-left" . "←")
+    ("arrow-up" . "↑") ("arrow-down" . "↓") ("chevron-right" . "›")
+    ("chevron-left" . "‹") ("star" . "★") ("heart" . "♥") ("info" . "ⓘ")
+    ("triangle-alert" . "⚠") ("circle" . "○") ("circle-dot" . "⊙")
+    ("mail" . "✉") ("clock" . "◷") ("house" . "⌂") ("lock" . "🔒")
+    ("shield" . "♢") ("users" . "♟") ("user" . "♟") ("search" . "⌕")
+    ("settings" . "⚙") ("chart-line" . "↗") ("dollar-sign" . "$")
+    ("plane" . "✈") ("sun" . "☀") ("cloud" . "☁") ("music" . "♫")
+    ("bell" . "♬") ("file" . "▤") ("code" . "⌘") ("map-pin" . "⚲")
+    ("camera" . "▣") ("shopping-cart" . "🛒") ("leaf" . "♧"))
+  "Native glyph equivalents for common named icons.")
+
+(defconst openui-render--icon-fallbacks
+  '(("account" . "user") ("arrows" . "arrow-right") ("charts" . "chart-line")
+    ("development" . "code") ("files" . "file") ("finance" . "dollar-sign")
+    ("home" . "house") ("mail" . "mail") ("multimedia" . "music")
+    ("navigation" . "map-pin") ("notifications" . "bell") ("people" . "users")
+    ("photography" . "camera") ("seasons" . "sun") ("security" . "shield")
+    ("shapes" . "circle") ("shopping" . "shopping-cart") ("sustainability" . "leaf")
+    ("time" . "clock") ("tools" . "settings") ("travel" . "plane") ("weather" . "cloud"))
+  "Topical glyphs to use for names missing a native equivalent.")
+
+(defun openui-render--icon-text (props)
+  "Return an icon glyph and textual alternative for PROPS."
+  (let* ((name (gethash "name" props))
+         (category (gethash "category" props))
+         (fallback (cdr (assoc-string (string-trim (or category "")) openui-render--icon-fallbacks t)))
+         (glyph (or (cdr (assoc-string name openui-render--icon-glyphs t))
+                    (cdr (assoc fallback openui-render--icon-glyphs))
+                    "⊙"))
+         (label (if category (format "%s icon: %s" category name) name)))
+    (unless (string-empty-p name)
+      ;; Keep the descriptive text in the buffer for copying and speech.
+      (let ((text (format "[%s]" name))
+            (display (openui-render--glyph glyph "")))
+        (propertize text 'display (unless (string-empty-p display) display)
+                    'help-echo label 'openui-description label)))))
+
 (defun openui-render--icon ()
-  "Draw an icon with its textual name."
-  (let ((name (openui-render--prop "name"))
-        (category (openui-render--prop "category")))
-    (openui-render-line (propertize (format "[%s]" name)
-                                    'help-echo (if category (format "%s icon: %s" category name) name))
-                        'openui-muted)))
+  "Draw the icon and preserve its name for assistive technologies."
+  (openui-render-line (openui-render--icon-text (openui-render--props openui-render--element))
+                      'openui-muted))
 
 (defun openui-render--media-text ()
   "Draw a titled icon or image with its subtitle."
@@ -452,7 +489,7 @@ Constrain its display to SIZE pixels when provided."
         (icon (openui-render--props (openui-render--prop "icon"))))
     (when icon
       (openui-render-line
-       (format "[%s]" (openui--get icon "name"))
+       (openui-render--icon-text icon)
        (delq nil (list (pcase (openui-render--prop "iconVariant")
                          ("success" 'openui-success) ("warning" 'openui-notice)
                          ("danger" 'openui-error) ("info" 'openui-heading)
