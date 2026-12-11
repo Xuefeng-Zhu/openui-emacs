@@ -427,6 +427,49 @@ tbl = Table([Col(\"Title\", tickets.rows.title), Col(\"Priority\", tickets.rows.
       (openui-render-test--search "This field is required")
       (should-not events))))
 
+(defun openui-render-test--order-library ()
+  "Create a private library with the documented CopyToClipboard action."
+  (let* ((library (openui-library-load (expand-file-name "spec/library.json" openui--package-directory)))
+         (schema (openui-object
+                  "type" "object" "required" ["text"]
+                  "properties" (openui-object "text" (openui-object "type" "string")
+                                              "format" (openui-object "type" "string"
+                                                                      "enum" ["plain" "markdown"]
+                                                                      "default" "plain")))))
+    (puthash "CopyToClipboard" (openui--signature schema nil nil '("text" "format"))
+             (openui-library-actions library))
+    library))
+
+(ert-deftest openui-view-rejected-actions-do-not-send-button-labels ()
+  (let* (events
+         (runtime (openui-runtime-create (openui-render-test--order-library)
+                                         :on-event (lambda (event) (push event events))))
+         (buffer (openui-view-mount runtime)))
+    (unwind-protect
+        (with-current-buffer buffer
+          (openui-runtime-load
+           runtime (concat "root = Stack([Button(\"Wrong type\", @CopyToClipboard(42)), "
+                           "Button(\"Wrong enum\", @CopyToClipboard(\"id\", \"html\")), "
+                           "Button(\"Missing value\", @CopyToClipboard($missing)), "
+                           "Button(\"Runtime enum\", @CopyToClipboard(\"id\", $format)), "
+                           "Button(\"Missing query\", @Run(missing)), "
+                           "Button(\"Empty plan\", Action([])), Button(\"Send\")])\n"
+                           "$format = \"html\""))
+          (should (seq-some (lambda (diagnostic) (equal (gethash "code" diagnostic) "type-mismatch"))
+                            openui-view--diagnostics))
+          (dolist (label '("[Wrong type]" "[Wrong enum]" "[Missing value]" "[Runtime enum]"
+                           "[Missing query]" "[Empty plan]"))
+            (should (button-at (openui-render-test--search label)))
+            (openui-render-test--press label)
+            (should-not events))
+          (should (button-at (openui-render-test--search "[Send]")))
+          (openui-render-test--press "[Send]")
+          (should (= (length events) 1))
+          (should (equal (gethash "type" (car events)) "continue_conversation"))
+          (should (equal (gethash "humanFriendlyMessage" (car events)) "Send")))
+      (kill-buffer buffer)
+      (openui-runtime-close runtime))))
+
 (ert-deftest openui-view-actions-and-inline-validation ()
   (openui-render-test--view
       (concat "root = Form(\"contact\", Buttons([send, link]), [FormControl(\"Address\", email, \"Hint\")])\n"

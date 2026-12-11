@@ -471,9 +471,12 @@ for arguments when COMPONENT is non-nil."
                (signature (or action (gethash name (openui-library-functions library)))))
           (if (not signature)
               (progn (openui--report "unknown-function" name) '(literal :null))
-            (let ((params (openui--compile-params name args signature action)))
-              (if (cdr params) '(literal :null)
-                (list 'call name prefixed (mapcar #'cdr (car params)))))))))
+            (let* ((errors openui--compile-errors)
+                   (params (openui--compile-params name args signature action)))
+              (cond ((and action (or (cdr params) (not (eq errors openui--compile-errors))))
+                     '(call "Action" nil ((array))))
+                    ((cdr params) '(literal :null))
+                    (t (list 'call name prefixed (mapcar #'cdr (car params))))))))))
      (t
       (let ((signature (gethash name (openui-library-components library)))
             (id (if top openui--compile-statement

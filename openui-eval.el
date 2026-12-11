@@ -495,8 +495,8 @@ Use COMPONENT to select the schema for a component parameter."
                                    (if (equal name "Set")
                                        (append names (list (make-openui--deferred :expr (nth 1 args) :context context)))
                                      names))
-          :null))
-    (if (not (car args)) :null
+          (make-openui-action)))
+    (if (not (car args)) (make-openui-action)
       (let ((message (openui--string (openui--value evaluator (car args) context)))
             (data (and (equal name "ToAssistant") (openui--value evaluator (nth 1 args) context))))
         (openui--single-action name (if (memq data '(nil :null)) (list message) (list message data)))))))
@@ -518,7 +518,7 @@ Use COMPONENT to select the schema for a component parameter."
                                                 (openui--context-at context key) nil)))
           (when (or (and (cdr result) (or action (not final)))
                     (and (not (car result)) (openui-param-required param)))
-            (throw 'openui-invalid-call :null))
+            (throw 'openui-invalid-call (if action (make-openui-action) :null)))
           (when (car result) (puthash key (car result) params))))
       (if action
           (openui--single-action name
