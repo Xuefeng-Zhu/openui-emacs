@@ -36,6 +36,18 @@
   "Assert that package activation reports no problems in OUTPUT."
   (should-not (string-match-p "\\_<\\(?:redefined\\|error\\|warning\\)\\_>" output)))
 
+(ert-deftest openui-smoke-readme-checkout-starts-in-an-empty-directory ()
+  (with-temp-buffer
+    (insert-file-contents (expand-file-name "README.md" openui-smoke--checkout))
+    (should (search-forward "### Try the demos from a checkout" nil t))
+    (should (search-forward "```sh\n" nil t))
+    (should (looking-at-p
+             (regexp-quote
+              (concat "git clone https://github.com/Xuefeng-Zhu/openui-emacs\n"
+                      "cd openui-emacs\n"
+                      "emacs -Q -L . -l openui -f openui-demo\n"
+                      "emacs -Q -L . -l openui -f openui-chat-offline\n"))))))
+
 (ert-deftest openui-smoke-install-from-checkout ()
   (let* ((default-directory (file-name-as-directory (make-temp-file "openui-install-" t)))
          (checkout (expand-file-name "checkout/"))

@@ -39,9 +39,11 @@ Run `M-x openui-demo` to watch a sample response populate a standalone view. Use
 
 ### Try the demos from a checkout
 
-Run either command from the repository root.
+Clone the repository, then launch either demo.
 
 ```sh
+git clone https://github.com/Xuefeng-Zhu/openui-emacs
+cd openui-emacs
 emacs -Q -L . -l openui -f openui-demo
 emacs -Q -L . -l openui -f openui-chat-offline
 ```

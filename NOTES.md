@@ -252,8 +252,8 @@ checkout is present. [Makefile](Makefile), [Fixture MIT notice](tests/fixtures/L
 
 CI now runs the clean strict compile command and tests a package-vc install
 from the local checkout in a temporary profile. Both demo commands autoload
-and print their completed views in batch. The public snapshot at `0382875`
-still needs the renderer commits before the public recipes can install it.
+and print their completed views in batch. The README checkout recipe starts
+with `git clone` and `cd`.
 
 The round 2 install smoke test copies the full package working tree.
 It reproduces the reported duplicate ERT definition without `.elpaignore`.
