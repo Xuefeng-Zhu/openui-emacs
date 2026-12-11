@@ -231,32 +231,72 @@ display width when used in an aligned column."
           (when detail (openui-render-line detail 'openui-muted))
           (openui-render-child (gethash "topContent" props)))))))
 
-(defun openui-render--slide (id index min max increment)
-  "Adjust slider ID at INDEX by INCREMENT, bounded by MIN and MAX."
+(defun openui-render--slide (id index min max amount &optional absolute)
+  "Adjust slider ID at INDEX by AMOUNT, bounded by MIN and MAX.
+When ABSOLUTE is non-nil, use AMOUNT as the new value."
   (when-let ((found (openui-runtime-find openui-view--runtime id #'openui-element-field)))
     (let* ((current (openui-runtime-read-field openui-view--runtime
                                                (openui-element-field (car found)) (cdr found)))
            (values (if (and (vectorp current) (> (length current) index))
-                       (copy-sequence current) (vector min))))
-      (aset values index (min max (max min (+ (aref values index) increment))))
+                       (copy-sequence current) (vector min)))
+           (lower (if (> index 0) (aref values (1- index)) min))
+           (upper (if (< (1+ index) (length values)) (aref values (1+ index)) max))
+           (number (if absolute amount (+ (aref values index) amount))))
+      (aset values index (min upper (max lower number)))
       (openui-render--write id values))))
 
+(defun openui-render--choose-slider (id index low high min max step discrete current)
+  "Choose a value for slider ID at INDEX.
+LOW and HIGH bound this handle.  MIN and MAX bound the whole slider.
+STEP sets the spacing when DISCRETE is non-nil.  Start with CURRENT."
+  (let* ((first (ceiling (- low min) step))
+         (last (floor (- high min) step))
+         (prompt (format "Value (%s to %s): " low high))
+         (options (and discrete (<= (- last first) 1000)
+                       (cl-loop for i from first to last
+                                for value = (+ min (* i step))
+                                collect (cons (openui--string value) value))))
+         (value (cond (options (cdr (assoc (completing-read prompt options nil t) options)))
+                      (t (read-number prompt current)))))
+    (when value
+      (unless (<= low value high)
+        (user-error "Choose a value from %s to %s" low high))
+      (when (and discrete (not options))
+        (let ((steps (/ (- value min) (float step))))
+          (unless (< (abs (- steps (round steps))) 1e-8)
+            (user-error "Choose a multiple of %s above %s" step min))))
+      (openui-render--slide id index min max value t))))
+
 (defun openui-render--slider ()
-  "Render a slider with labelled decrease and increase buttons."
+  "Render stepped choices or continuous entry with adjustment buttons."
   (let* ((min (openui-render--prop "min"))
          (max (openui-render--prop "max"))
+         (discrete (equal (openui-render--prop "variant") "discrete"))
          (step (openui-render--prop "step" 1))
+         (step (if (and (numberp step) (< 0 step 1.0e+INF))
+                   (if discrete step (max 1 step)) 1))
+         (end (if discrete (+ min (* step (floor (- max min) step))) max))
          (value (openui-render--read-field))
          (values (if (and (vectorp value) (> (length value) 0)) value (vector min)))
-         (label (openui-render--field-label)))
+         (label (openui-render--field-label))
+         (final (openui-program-final (openui-frame-program openui-render--frame))))
     (openui-render-line (format "%s (%s to %s)" label min max) 'openui-heading)
-    (cl-loop for number across values for index from 0 do
-             (openui-render-button "[-]" (list #'openui-render--slide openui-render--id index min max (- step))
-                                   (format "Decrease %s (%d)" label (1+ index)))
-             (insert (format " %s " (openui-render--text number)))
-             (openui-render-button "[+]" (list #'openui-render--slide openui-render--id index min max step)
-                                   (format "Increase %s (%d)" label (1+ index)))
-             (openui-render--end-line))))
+    (cl-loop for number across values for index from 0
+             for low = (if (> index 0) (aref values (1- index)) min)
+             for high = (if (< (1+ index) (length values)) (aref values (1+ index)) end)
+             do (if (not final)
+                    (openui-render-line number 'openui-muted)
+                  (openui-render-button "[-]" (list #'openui-render--slide openui-render--id index min end (- step))
+                                        (format "Decrease %s (%d)" label (1+ index)))
+                  (insert " ")
+                  (openui-render-button
+                   (openui--string number)
+                   (list #'openui-render--choose-slider openui-render--id index low high min end step discrete number)
+                   (format "Set %s (%d), %s" label (1+ index) (if discrete "stepped choices" "numeric entry")))
+                  (insert " ")
+                  (openui-render-button "[+]" (list #'openui-render--slide openui-render--id index min end step)
+                                        (format "Increase %s (%d)" label (1+ index)))
+                  (openui-render--end-line)))))
 
 (defun openui-render--input ()
   "Render the current field and its inline validation error."

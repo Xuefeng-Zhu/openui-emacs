@@ -270,6 +270,22 @@
              (rows (openui-runtime-read-field runtime (openui-element-field element) nil)))
         (should (openui-json-equal (gethash "values" (aref rows 0)) [7]))))))
 
+(ert-deftest openui-view-slider-distinguishes-stepped-and-continuous-entry ()
+  (openui-render-test--view "root = Slider(\"Volume\", \"discrete\", 0, 10, 3, [3])"
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (_prompt choices &rest _)
+                 (should (equal (mapcar #'car choices) '("0" "3" "6" "9")))
+                 "6")))
+      (openui-render-test--press "[-] 3" )
+      (openui-render-test--search "[-] 0 [+]")
+      (goto-char (+ 4 (openui-render-test--search "[-] 0")))
+      (openui-view-activate)
+      (openui-render-test--search "[-] 6 [+]")))
+  (openui-render-test--view "root = Slider(\"Volume\", \"continuous\", 0, 10, 3, [3])"
+    (cl-letf (((symbol-function 'read-number) (lambda (&rest _) 4.5)))
+      (openui-view-activate (+ 4 (openui-render-test--search "[-] 3")))
+      (openui-render-test--search "[-] 4.5 [+]"))))
+
 (ert-deftest openui-view-input-types-apply-native-value-semantics ()
   (openui-render-test--view
       (concat "root = Stack([email, number])\n$email = \"\"\n$number = \"\"\n"

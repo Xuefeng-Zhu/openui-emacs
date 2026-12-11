@@ -133,7 +133,7 @@ LIBRARY defaults to the bundled library.  Return NAME."
                       (when field (list (openui-render--read-field)
                                         (openui-render--field-error openui-render--runtime field
                                                                     openui-render--form)))
-                      (when (or custom (memq render '(openui-render--button openui-render--list-item
+                      (when (or custom (memq render '(openui-render--button openui-render--list-item openui-render--input
                                                        openui-render--table openui-render--container openui-render--card-block)))
                         (openui-program-final (openui-frame-program openui-render--frame)))))
          (previous (gethash openui-render--id openui-render--old-cache))
