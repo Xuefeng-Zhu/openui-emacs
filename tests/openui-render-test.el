@@ -26,7 +26,12 @@
                      (apply #'call-process emacs nil t nil "-Q" "--batch" "-L" "."
                             "--eval" "(setq byte-compile-error-on-warn t)"
                             "-f" "batch-byte-compile" (mapcar #'file-name-nondirectory order))))
-                (should (equal (list status (buffer-string)) '(0 "")))))
+                ;; Ignore installation notices from relocated Emacs builds.
+                (should (equal (list status
+                                     (replace-regexp-in-string
+                                      "^Warning: \\(?:arch-dependent data dir\\|Lisp directory\\) .*\n" ""
+                                      (buffer-string)))
+                               '(0 "")))))
           (delete-directory default-directory t))))))
 
 (defmacro openui-render-test--view (source &rest body)

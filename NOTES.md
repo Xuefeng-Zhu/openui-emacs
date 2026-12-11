@@ -247,3 +247,25 @@ checkout is present. [Makefile](Makefile), [Fixture MIT notice](tests/fixtures/L
 | Streaming fixtures across 410 chunkings | 4 / 4 |
 | ERT tests | 58 / 58 |
 | Upstream fixture paths and bytes | 144 / 144 |
+
+## Judging report fixes
+
+CI now runs the clean strict compile command and tests a package-vc install
+from the local checkout in a temporary profile. Both demo commands autoload
+and print their completed views in batch. The public snapshot at `0382875`
+still needs the renderer commits before the public recipes can install it.
+
+Streaming withholds unfinished state tokens from auto-declaration. A mounted
+regression compares both final state and the emitted form snapshot with batch.
+State defaults with host calls evaluate to null, and malformed headers are
+skipped before tracking brackets. Empty and comment-only patches preserve the
+original bytes. Filter and Sort look up each field segment as an ordinary
+property. The regex translator handles negated shorthand classes in brackets.
+
+Primary Button submissions validate fields according to their action steps.
+Native Modal sizes constrain the frame and its child layouts. Matching active
+queries share requests and results, including during refresh and retry. Pass
+`(openui-mcp-tool-provider client)` as the runtime's `:provider` to adapt an
+MCP callTool callback and decode its result envelope.
+
+The forward-reference per-delta performance work remains open.
