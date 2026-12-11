@@ -16,36 +16,55 @@
   :type 'boolean
   :group 'openui)
 
+(defgroup openui-faces nil
+  "Faces for OpenUI views."
+  :group 'openui)
+
 (defface openui-heading '((t :inherit bold))
-  "Face for titles and headings.")
+  "Face for titles and headings."
+  :group 'openui-faces)
 (defface openui-muted '((t :inherit shadow))
-  "Face for secondary text and progress.")
+  "Face for secondary text and progress."
+  :group 'openui-faces)
 (defface openui-border '((t :inherit shadow))
-  "Face for borders and table separators.")
+  "Face for borders and table separators."
+  :group 'openui-faces)
 (defface openui-error '((t :inherit error))
-  "Face for form, tool, and renderer errors.")
+  "Face for form, tool, and renderer errors."
+  :group 'openui-faces)
 (defface openui-notice '((t :inherit warning))
-  "Face for warning callouts.")
+  "Face for warning callouts."
+  :group 'openui-faces)
 (defface openui-success '((t :inherit success))
-  "Face for successful callouts and positive trends.")
+  "Face for successful callouts and positive trends."
+  :group 'openui-faces)
 (defface openui-code '((t :inherit fixed-pitch))
-  "Face for code and preformatted text.")
+  "Face for code and preformatted text."
+  :group 'openui-faces)
 (defface openui-selected '((t :inherit highlight))
-  "Face for selected controls and panels.")
+  "Face for selected controls and panels."
+  :group 'openui-faces)
 (defface openui-field '((t :inherit widget-field))
-  "Face for editable fields.")
+  "Face for editable fields."
+  :group 'openui-faces)
 (defface openui-chart '((t :inherit font-lock-keyword-face))
-  "Face for chart marks.")
+  "Face for chart marks."
+  :group 'openui-faces)
 (defface openui-image '((t :inherit shadow))
-  "Face for text descriptions of images.")
+  "Face for text descriptions of images."
+  :group 'openui-faces)
 (defface openui-small '((t :height 0.9))
-  "Face for compact component text.")
+  "Face for compact component text."
+  :group 'openui-faces)
 (defface openui-large '((t :height 1.2))
-  "Face for large component text.")
+  "Face for large component text."
+  :group 'openui-faces)
 (defface openui-recessed '((t :inherit shadow :inverse-video t))
-  "Face for the border of a recessed container.")
+  "Face for the border of a recessed container."
+  :group 'openui-faces)
 (defface openui-primary-button '((t :inherit (button bold)))
-  "Face for primary action controls.")
+  "Face for primary action controls."
+  :group 'openui-faces)
 
 (defun openui-render--size-face (size)
   "Return the presentation face for SIZE."
