@@ -6,6 +6,7 @@
 ;;; Code:
 
 (require 'openui-render-controls)
+(require 'calendar)
 
 (declare-function openui-render--inline-text "openui-render" (element))
 
@@ -157,14 +158,52 @@ Both functions receive a row and a column index; CELL also receives its width."
         (openui-render-button "[Next page]" (list #'openui-render--table-page openui-render--id (1+ page))))
       (insert "\n"))))
 
+(defun openui-render--editable-data (id baseline state)
+  "Read the draft for table ID from STATE when it matches BASELINE."
+  (let ((draft (gethash (cons 'editable-draft id) state)))
+    (if (and draft (openui-json-equal (car draft) baseline)) (cdr draft) baseline)))
+
+(defun openui-render--reset-table (id)
+  "Discard pending changes to table ID."
+  (remhash (cons 'editable-draft id) openui-view--display-state)
+  (openui-view-refresh))
+
+(defun openui-render--save-table (id)
+  "Save pending changes to table ID and emit the assistant event."
+  (when-let* ((match (openui-runtime-find openui-view--runtime id #'openui-element-field))
+              (field (openui-element-field (car match)))
+              (baseline (openui-runtime-read-field openui-view--runtime field (cdr match)))
+              (draft (openui-render--editable-data id baseline openui-view--display-state)))
+    (unless (openui-json-equal baseline draft)
+      (remhash (cons 'editable-draft id) openui-view--display-state)
+      (openui-runtime-write-field openui-view--runtime field draft (cdr match))
+      (openui-runtime-dispatch
+       openui-view--runtime
+       (openui-object "type" "continue_conversation" "humanFriendlyMessage" "Save Changes"
+                      "context" (openui-field-name field))
+       (cdr match)))))
+
+(defun openui-render--date-cell (id row index value)
+  "Choose a date for table ID at ROW and INDEX, starting with VALUE."
+  (let* ((default (when (string-match
+                        (rx string-start (group (= 4 digit)) "-" (group (= 2 digit)) "-" (group (= 2 digit)))
+                        value)
+                    (mapcar (lambda (group) (string-to-number (match-string group value))) '(2 3 1))))
+         (date (calendar-read-date nil default)))
+    (pcase-let ((`(,month ,day ,year) date))
+      (openui-render--write-cell id row index "date-single"
+                                 (format "%04d-%02d-%02dT00:00:00.000Z" year month day)))))
+
 (defun openui-render--write-cell (id row column kind value)
   "Write VALUE of KIND in COLUMN of ROW in editable table ID."
   (when-let* ((match (openui-runtime-find openui-view--runtime id #'openui-element-field))
               (field (openui-element-field (car match)))
-              (data (openui-runtime-read-field openui-view--runtime field (cdr match)))
+              (baseline (openui-runtime-read-field openui-view--runtime field (cdr match)))
+              (data (openui-render--editable-data id baseline openui-view--display-state))
               (index (cl-position row data :key (lambda (item) (openui--get item "id")) :test #'equal))
-              (value (if (equal kind "number") (openui--parse-number value) value)))
-    (when (or (not (numberp value)) (< (abs value) 1.0e+INF))
+              (value (if (and (equal kind "number") (not (string-blank-p value)))
+                         (openui--parse-number value) value)))
+    (when (or (stringp value) (and (numberp value) (< (abs value) 1.0e+INF)))
       (let* ((copy (copy-sequence data)) (item (copy-hash-table (aref data index)))
              (values (vconcat (gethash "values" item)))
              (values (if (> (length values) column) values
@@ -172,7 +211,7 @@ Both functions receive a row and a column index; CELL also receives its width."
         (aset values column value)
         (puthash "values" values item)
         (aset copy index item)
-        (openui-runtime-write-field openui-view--runtime field copy (cdr match))))))
+        (openui-render--local-set (cons 'editable-draft id) (cons baseline copy))))))
 
 (defun openui-render--choose-cell (id row index help choices)
   "Choose a value for editable table ID at ROW and INDEX.
@@ -183,9 +222,12 @@ Present HELP as the prompt and offer labelled CHOICES."
 (defun openui-render--editable-table ()
   "Render a sortable editable table with labelled cells."
   (let* ((columns (openui-render--prop "columns"))
-         (rows (append (openui-render--read-field) nil))
-         (headers (mapcar (lambda (col) (openui-render--one-line
-                                        (or (gethash "header" col) (gethash "key" col))))
+         (baseline (openui-render--read-field))
+         (data (openui-render--editable-data openui-render--id baseline openui-render--display-state))
+         (rows (append data nil))
+         (headers (mapcar (lambda (col)
+                            (let ((header (gethash "header" col "")))
+                              (openui-render--one-line (if (string-empty-p header) (gethash "key" col) header))))
                           columns))
          (cell (lambda (row index)
                  (let ((values (openui--get row "values")))
@@ -204,21 +246,31 @@ Present HELP as the prompt and offer labelled CHOICES."
        (let* ((key (gethash "id" row)) (kind (gethash "type" (aref columns index)))
               (value (funcall display row index))
               (help (format "%s, row %s, %s" (openui-render--field-label) key (nth index headers))))
-         (if (equal kind "select")
+         (if (member kind '("select" "date-single"))
              (progn
-               (openui-render-button (format "[%s]" value)
-                                     (list #'openui-render--choose-cell openui-render--id
-                                           key index help (nth index choices))
-                                     help)
-               (insert (make-string (max 0 (- size 2 (string-width value))) ?\s)))
+               (openui-render-button
+                (format "[%s]" (if (string-empty-p value) (if (equal kind "select") "Select" "Date") value))
+                (if (equal kind "select")
+                    (list #'openui-render--choose-cell openui-render--id key index help (nth index choices))
+                  (list #'openui-render--date-cell openui-render--id key index value))
+                help)
+               (insert (make-string (max 0 (- size 2 (max (string-width value)
+                                                       (if (string-empty-p value) 4 0)))) ?\s)))
            (openui-render--editable (cons key index) value
                                     (list #'openui-render--write-cell openui-render--id key index kind)
-                                    help nil (max 1 (- size 2))))))
+                                    (if (equal kind "url") (concat help " (URL)") help)
+                                    nil (max 1 (- size 2))))))
      (lambda (row index)
        (let ((width (gethash "width" (aref columns index))))
          (max (+ 2 (string-width (funcall display row index)))
               (if (and (numberp width) (< 0 width 1.0e+INF))
-                  (min 120 (ceiling (/ width 8.0))) 0)))))))
+                  (min 120 (ceiling (/ width 8.0))) 0)))))
+    (unless (openui-json-equal baseline data)
+      (openui-render-button "[Reset]" (list #'openui-render--reset-table openui-render--id)
+                            "Discard unsaved table changes")
+      (insert "  ")
+      (openui-render-button "[Save Changes]" (list #'openui-render--save-table openui-render--id))
+      (insert "\n"))))
 
 (defun openui-render--entities ()
   "Draw the aligned left and right entries of an entity list."
