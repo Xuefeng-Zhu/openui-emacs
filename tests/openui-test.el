@@ -214,6 +214,32 @@
       (should (openui-runtime-click runtime (openui-element-identity (aref buttons 1))))
       (should (equal (gethash "$selected" (openui-runtime-state runtime)) "b")))))
 
+(ert-deftest openui-mcp-provider-adapts-call-tool-and-result-envelopes ()
+  (let* (request reply
+         (client (openui-object "callTool" (lambda (args resolve _reject)
+                                            (setq request args reply resolve)
+                                            nil)))
+         (runtime (openui-runtime-create nil :provider (openui-mcp-tool-provider client))))
+    (unwind-protect
+        (progn
+          (openui-runtime-load runtime (concat "root = TextContent(result.label)\n"
+                                               "result = Query(\"read\", {id:7}, {label:\"waiting\"})"))
+          (should (openui-json-equal request (openui-object "name" "read" "arguments" (openui-object "id" 7))))
+          (funcall reply (openui-object "structuredContent" (openui-object "label" "Structured")
+                                        "content" (vector (openui-object "type" "text" "text" "ignored"))))
+          (should (equal (openui-test--prop (openui-test--root runtime) "text") "Structured"))
+          (openui--run-tool runtime "result" nil)
+          (funcall reply (openui-object "isError" t
+                                        "content" (vector (openui-object "type" "text" "text" "Failed"))))
+          (let ((error (openui--work-error (gethash "result" (openui-runtime-work runtime)))))
+            (should (equal (gethash "code" error) "mcp-error"))
+            (should (equal (gethash "message" error) "Failed")))
+          (should (openui-runtime-retry runtime "result"))
+          (funcall reply (openui-object "content" (vector (openui-object "type" "text"
+                                                                       "text" "{\"label\":\"JSON\"}"))))
+          (should (equal (openui-test--prop (openui-test--root runtime) "text") "JSON")))
+      (openui-runtime-close runtime))))
+
 (ert-deftest openui-query-shares-identical-in-flight-and-settled-calls ()
   (let* (requests
          (cancelled 0)

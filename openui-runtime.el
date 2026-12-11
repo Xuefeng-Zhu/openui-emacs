@@ -36,6 +36,38 @@
 (define-error 'openui-tool-not-found "OpenUI tool not found")
 (define-error 'openui-mcp-error "OpenUI MCP request failed")
 
+(defun openui--mcp-resolve (result resolve reject)
+  "Pass MCP RESULT data to RESOLVE or its error to REJECT."
+  (let* ((structured (openui--get result "structuredContent"))
+         (content (seq-filter (lambda (item) (equal (openui--get item "type") "text"))
+                              (openui--get result "content")))
+         (texts (mapcar (lambda (item) (openui--get item "text" "")) content)))
+    (cond
+     ((openui--truthy-p (openui--get result "isError"))
+      (let ((message (string-join texts "\n")))
+        (funcall reject (if (string-empty-p message) "Unknown error" message) "mcp-error")))
+     ((not (memq structured '(nil :null))) (funcall resolve structured))
+     (texts
+      (let ((text (string-join texts)))
+        (funcall resolve (condition-case nil
+                             (json-parse-string text :object-type 'hash-table :array-type 'array
+                                                :null-object :null :false-object :false)
+                           (json-error text)))))
+     (t (funcall resolve :null)))))
+
+;;;###autoload
+(defun openui-mcp-tool-provider (client)
+  "Adapt CLIENT's callTool function for the runtime's :provider option.
+CLIENT is a function or a hash table with a \"callTool\" function.
+The function receives a request object, a result callback, and an error
+callback.  It can return a cancellation function."
+  (let ((call-tool (if (functionp client) client (openui--get client "callTool"))))
+    (unless (functionp call-tool) (error "MCP client has no callTool function"))
+    (lambda (name args resolve reject)
+      (funcall call-tool (openui-object "name" name "arguments" args)
+               (lambda (result) (openui--mcp-resolve result resolve reject))
+               reject))))
+
 (defun openui--timer (seconds callback)
   "Schedule CALLBACK after SECONDS and return a cancellation function."
   (let ((timer (run-at-time seconds nil callback)))
@@ -402,7 +434,7 @@ Use the kind of WORK and its statement NAME for the diagnostic location."
       (error (funcall reject (error-message-string err)) nil))))
 
 (defun openui--request-mutation (runtime name work args &optional done)
-  "Request mutation WORK at NAME with ARGS, optionally calling DONE."
+  "Request mutation WORK at NAME with ARGS in RUNTIME, and optionally call DONE."
   (openui--cancel-work work)
   (let ((token (list 'request)))
     (setf (openui--work-request work) token (openui--work-status work) 'loading
