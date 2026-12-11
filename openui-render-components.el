@@ -188,10 +188,14 @@ Refresh SECTION if the image belongs to an embedded view."
 
 (defun openui-render--separator ()
   "Draw the horizontal or vertical separator."
-  (openui-render-line (if (equal (openui-render--prop "orientation") "vertical")
-                          (openui-render--glyph "│" "|")
-                        (make-string 30 (string-to-char (openui-render--glyph "─" "-"))))
-                      'openui-border))
+  (let* ((vertical (equal (openui-render--prop "orientation") "vertical"))
+         (decorative (eq (openui-render--prop "decorative" t) t))
+         (rule (if vertical (openui-render--glyph "│" "|")
+                 (make-string 30 (string-to-char (openui-render--glyph "─" "-"))))))
+    (openui-render-line
+     (propertize rule 'help-echo (unless decorative (if vertical "Vertical separator" "Separator"))
+                 'openui-decorative decorative)
+     'openui-border)))
 
 (defun openui-render--form ()
   "Draw form fields and actions in their own runtime scope."
@@ -208,8 +212,14 @@ Refresh SECTION if the image belongs to an embedded view."
 (defun openui-render--button ()
   "Draw a component with a default runtime action."
   (let ((label (openui-render--button-caption openui-render--element))
-        (face (and (equal (openui-render--prop "type") "destructive") 'openui-error)))
-    (openui-render--component-button label label face)
+        (face (delq nil (list (when (equal (openui-render--prop "type") "destructive") 'openui-error)
+                             (openui-render--size-face (openui-render--prop "size"))
+                             (pcase (openui-render--prop "variant")
+                               ("primary" 'openui-primary-button)
+                               ("tertiary" 'link)
+                               (_ 'button))))))
+    (openui-render--component-button label label face
+                                      (equal (openui-render--prop "shape") "circle"))
     (openui-render--end-line)))
 
 (defun openui-render--buttons ()
@@ -315,7 +325,9 @@ Refresh SECTION if the image belongs to an embedded view."
 (defun openui-render--tag-block ()
   "Draw the tag labels in the current group."
   (when-let ((tags (seq-filter #'stringp (openui-render--prop "tags"))))
-    (openui-render-line (mapconcat (lambda (tag) (format "[%s]" tag)) tags " ") 'openui-selected)))
+    (openui-render-line (mapconcat (lambda (tag) (format "[%s]" tag)) tags " ")
+                        (delq nil (list 'openui-selected
+                                        (openui-render--size-face (openui-render--prop "size")))))))
 
 (defun openui-render--list-item ()
   "Draw a titled list item with an optional image or action."
@@ -332,17 +344,27 @@ Refresh SECTION if the image belongs to an embedded view."
       (openui-render--end-line))))
 
 (defun openui-render--variant-text ()
-  "Draw text and subtext using their variant."
-  (let ((variant (openui-render--prop "variant")))
+  "Draw value and subtext using their sizes and variants."
+  (let* ((size (openui-render--size-face (openui-render--prop "size")))
+         (subtext (openui-render--prop "subtext"))
+         (tone (pcase (openui-render--prop "subtextVariant")
+                 ("number" 'openui-code)
+                 ("metric" (cond ((and subtext (string-prefix-p "+" subtext)) 'openui-success)
+                                  ((and subtext (string-prefix-p "-" subtext)) 'openui-error))))))
     (openui-render-line (openui-render--prop "value")
-                        (cond ((equal (openui-element-type openui-render--element) "BoldText") 'bold)
-                              ((member variant '("muted" "secondary")) 'openui-muted)
-                              ((member variant '("heading" "title")) 'openui-heading)))
-    (openui-render-line (openui-render--prop "subtext") 'openui-muted)))
+                        (delq nil (list (when (equal (openui-element-type openui-render--element) "BoldText")
+                                          'bold)
+                                        (when (equal (openui-render--prop "variant") "number") 'openui-code)
+                                        size)))
+    (openui-render-line subtext (delq nil (list (or tone 'openui-muted) size)))))
 
 (defun openui-render--icon ()
   "Draw an icon with its textual name."
-  (openui-render-line (format "[%s]" (openui-render--prop "name")) 'openui-muted))
+  (let ((name (openui-render--prop "name"))
+        (category (openui-render--prop "category")))
+    (openui-render-line (propertize (format "[%s]" name)
+                                    'help-echo (if category (format "%s icon: %s" category name) name))
+                        'openui-muted)))
 
 (defun openui-render--media-text ()
   "Draw a titled icon or image with its subtitle."

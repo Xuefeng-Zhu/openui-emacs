@@ -107,8 +107,8 @@
       (concat "root = Table([Col(\"Status\", "
               "[Tag(\"Pending\"), Tag(\"Done\", Icon(\"check\"), \"sm\", \"success\")])])")
     (should-not (string-match-p "\\_<Tag\\_>" (buffer-string)))
-    (should (eq (get-text-property (openui-render-test--search "[check Done]") 'face)
-                'openui-success))
+    (should (equal (get-text-property (openui-render-test--search "[check Done]") 'face)
+                   '(openui-success openui-small)))
     (openui-render-test--press "Status")
     (should (< (openui-render-test--search "[check Done]")
                (openui-render-test--search "[Pending]")))))

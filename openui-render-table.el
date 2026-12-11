@@ -166,7 +166,9 @@ Present HELP as the prompt and offer labelled CHOICES."
   "Render a sortable editable table with labelled cells."
   (let* ((columns (openui-render--prop "columns"))
          (rows (append (openui-render--read-field) nil))
-         (headers (mapcar (lambda (col) (openui-render--one-line (gethash "header" col))) columns))
+         (headers (mapcar (lambda (col) (openui-render--one-line
+                                        (or (gethash "header" col) (gethash "key" col))))
+                          columns))
          (cell (lambda (row index)
                  (let ((values (openui--get row "values")))
                    (when (< index (length values)) (aref values index)))))
@@ -194,21 +196,32 @@ Present HELP as the prompt and offer labelled CHOICES."
            (openui-render--editable (cons key index) value
                                     (list #'openui-render--write-cell openui-render--id key index kind)
                                     help nil (max 1 (- size 2))))))
-     (lambda (row index) (+ 2 (string-width (funcall display row index)))))))
+     (lambda (row index)
+       (let ((width (gethash "width" (aref columns index))))
+         (max (+ 2 (string-width (funcall display row index)))
+              (if (and (numberp width) (< 0 width 1.0e+INF))
+                  (min 120 (ceiling (/ width 8.0))) 0)))))))
 
 (defun openui-render--entities ()
   "Draw the aligned left and right entries of an entity list."
   (let* ((header (openui-render--prop "header"))
          (footer (openui-render--prop "footer"))
+         (compact (equal (openui-render--prop "size") "small"))
          (rows (delq nil (append (list header) (openui-render--prop "rows") (list footer))))
          (width (apply #'max 0 (mapcar (lambda (row)
                                         (string-width (openui-render--one-line (openui--get row "left"))))
                                       rows))))
     (dolist (row rows)
-      (openui-render-line (concat (openui-render--table-pad
-                                   (openui-render--one-line (openui--get row "left")) width)
-                                  "   " (openui-render--one-line (openui--get row "right")))
-                          (and (or (eq row header) (eq row footer)) 'openui-heading)))))
+      (let ((heading (and (or (eq row header) (eq row footer)) 'openui-heading))
+            (size (and compact 'openui-small)))
+        (openui-render--insert (openui-render--table-pad
+                                (openui-render--one-line (openui--get row "left")) width)
+                               (delq nil (list heading size)))
+        (insert (if compact " " "   "))
+        (openui-render-line (openui--get row "right")
+                            (delq nil (list heading size
+                                            (when (equal (openui--get row "rightVariant") "number")
+                                              'openui-code))))))))
 
 (provide 'openui-render-table)
 ;;; openui-render-table.el ends here

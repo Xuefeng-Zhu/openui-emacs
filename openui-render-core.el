@@ -44,6 +44,8 @@
   "Face for large component text.")
 (defface openui-recessed '((t :inherit shadow :inverse-video t))
   "Face for the border of a recessed container.")
+(defface openui-primary-button '((t :inherit (button bold)))
+  "Face for primary action controls.")
 
 (defun openui-render--size-face (size)
   "Return the presentation face for SIZE."
@@ -206,27 +208,28 @@ Renderers can insert attributed text and call this function in any order."
     (format "[%s]" (string-join (delq nil (list (openui--get icon "name") label)) " "))))
 
 (defun openui-render--tag-face (element)
-  "Return the face for the variant of tag ELEMENT."
-  (pcase (gethash "variant" (openui-element-props element))
-    ("success" 'openui-success)
-    ("warning" 'openui-notice)
-    ("danger" 'openui-error)
-    ("info" 'openui-heading)
-    (_ 'openui-selected)))
+  "Return the face for the variant and size of tag ELEMENT."
+  (let* ((props (openui-element-props element))
+         (size (openui-render--size-face (gethash "size" props)))
+         (tone (pcase (gethash "variant" props)
+                 ("success" 'openui-success)
+                 ("warning" 'openui-notice)
+                 ("danger" 'openui-error)
+                 ("info" 'openui-heading)
+                 (_ 'openui-selected))))
+    (if size (list tone size) tone)))
 
 (defun openui-render--action (label &optional help face)
   "Insert the current component's action with LABEL, HELP, and FACE."
   (openui-render-button label (list #'openui-render--activate openui-render--id) help face))
 
-(defun openui-render--pending-action (label)
-  "Display LABEL without attaching an action to a provisional component."
-  (openui-render--insert (format "[%s]" (openui-render--one-line label)) 'openui-muted))
-
-(defun openui-render--component-button (label &optional help face)
-  "Display LABEL with optional HELP and FACE, enabling it on a final frame."
-  (if (openui-program-final (openui-frame-program openui-render--frame))
-      (openui-render--action (format "[%s]" (openui-render--one-line label)) help face)
-    (openui-render--pending-action label)))
+(defun openui-render--component-button (label &optional help face circle)
+  "Display LABEL with optional HELP and FACE, enabling it on a final frame.
+Render rounded brackets when CIRCLE is non-nil."
+  (let ((caption (format (if circle "(%s)" "[%s]") (openui-render--one-line label))))
+    (if (openui-program-final (openui-frame-program openui-render--frame))
+        (openui-render--action caption help face)
+      (openui-render--insert caption 'openui-muted))))
 
 (provide 'openui-render-core)
 ;;; openui-render-core.el ends here
