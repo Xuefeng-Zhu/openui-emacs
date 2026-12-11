@@ -1,4 +1,4 @@
-;;; stream.el --- Exercise an OpenUI stream in batch Emacs -*- lexical-binding: t; -*-
+;;; stream.el --- Exercise an OpenUI stream in batch Emacs -*- lexical-binding: t; no-byte-compile: t; -*-
 
 ;;; Commentary:
 ;; Run with make example.  See the page fill in, write a bound input,

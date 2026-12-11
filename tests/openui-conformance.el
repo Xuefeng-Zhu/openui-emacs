@@ -1,4 +1,4 @@
-;;; openui-conformance.el --- Official OpenUI fixture adapter -*- lexical-binding: t; -*-
+;;; openui-conformance.el --- Official OpenUI fixture adapter -*- lexical-binding: t; no-byte-compile: t; -*-
 
 ;;; Commentary:
 ;; Compare canonical program and interaction results to the upstream fixtures.

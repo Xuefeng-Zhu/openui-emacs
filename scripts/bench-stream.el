@@ -1,4 +1,4 @@
-;;; bench-stream.el --- Benchmark a mounted forward-reference stream -*- lexical-binding: t; -*-
+;;; bench-stream.el --- Benchmark a mounted forward-reference stream -*- lexical-binding: t; no-byte-compile: t; -*-
 
 ;;; Commentary:
 ;; After make compile, run Emacs with -Q --batch -L . -l scripts/bench-stream.el.

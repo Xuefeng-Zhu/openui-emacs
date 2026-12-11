@@ -1,4 +1,4 @@
-;;; openui-llm-test.el --- Offline tests for completion streaming -*- lexical-binding: t; -*-
+;;; openui-llm-test.el --- Offline tests for completion streaming -*- lexical-binding: t; no-byte-compile: t; -*-
 
 ;;; Commentary:
 ;; Test bytewise decoding and both HTTP transports against a loopback server.
@@ -7,6 +7,9 @@
 
 (require 'ert)
 (require 'openui-llm)
+(require 'openui-test-helpers
+         (expand-file-name "openui-test-helpers"
+                           (file-name-directory (or load-file-name buffer-file-name))))
 
 (ert-deftest openui-llm-sse-decoder-bytewise ()
   (let* ((source (encode-coding-string
@@ -18,13 +21,6 @@
       (funcall feed (substring source index (1+ index))))
     (funcall feed nil)
     (should (equal (nreverse events) '("hé🚀\nsecond" "" "[DONE]")))))
-
-(defun openui-llm-test--wait (predicate)
-  "Process events until PREDICATE succeeds or fail the test."
-  (let ((deadline (+ (float-time) 5)))
-    (while (and (not (funcall predicate)) (< (float-time) deadline))
-      (accept-process-output nil 0.02))
-    (should (funcall predicate))))
 
 (defun openui-llm-test--serve (respond exercise)
   "Capture a POST, call RESPOND, and run EXERCISE with the local URL.
@@ -83,7 +79,7 @@ RESPOND receives the client and request body."
                       (lambda (error) (push error completed)))))
          (unwind-protect
              (progn
-               (openui-llm-test--wait (lambda () (or chunks completed)))
+               (openui-test--wait (lambda () (or chunks completed)))
                (should (equal chunks '("hé🚀")))
                (should-not completed)
                (should (equal (gethash "model" request) "test-model"))
@@ -92,7 +88,7 @@ RESPOND receives the client and request body."
                (should (string-match-p "Authorization: Bearer test-secret" (process-get client 'request)))
                (openui-llm-test--chunk client "data: {\"choices\":[{\"delta\":{\"content\":\" world\"}}]}\n\n")
                (openui-llm-test--chunk client "data: [DONE]\n\n")
-               (openui-llm-test--wait (lambda () completed))
+               (openui-test--wait (lambda () completed))
                (should (equal completed '(nil)))
                (should (equal chunks '(" world" "hé🚀"))))
            (openui-llm-cancel handle)))))))
@@ -119,11 +115,11 @@ RESPOND receives the client and request body."
        (let ((openui-llm-base-url endpoint))
          (openui-llm-stream nil (lambda (_) (ert-fail "Unexpected delta"))
                           (lambda (error) (push error completed)))
-       (openui-llm-test--wait (lambda () completed))
+       (openui-test--wait (lambda () completed))
        (should (equal completed '("HTTP 429: Try later")))
        (setq client nil)
        (let ((request (openui-llm-stream nil #'ignore (lambda (error) (push error completed)))))
-         (openui-llm-test--wait (lambda () client))
+         (openui-test--wait (lambda () client))
          (openui-llm-cancel request)
          (openui-llm-cancel request)
          (should (equal completed '("Completion cancelled" "HTTP 429: Try later")))

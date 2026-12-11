@@ -1,4 +1,4 @@
-;;; openui-prompt-test.el --- Prompt generation tests -*- lexical-binding: t; -*-
+;;; openui-prompt-test.el --- Prompt generation tests -*- lexical-binding: t; no-byte-compile: t; -*-
 
 ;;; Commentary:
 ;; Check the default component listing against lang-core and exercise extensions.

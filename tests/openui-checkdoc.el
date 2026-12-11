@@ -1,4 +1,4 @@
-;;; openui-checkdoc.el --- Run Checkdoc in batch mode -*- lexical-binding: t; -*-
+;;; openui-checkdoc.el --- Run Checkdoc in batch mode -*- lexical-binding: t; no-byte-compile: t; -*-
 
 ;;; Commentary:
 ;; Read filenames after the command-line separator and fail on diagnostics.

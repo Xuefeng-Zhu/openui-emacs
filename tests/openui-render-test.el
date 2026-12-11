@@ -1,4 +1,4 @@
-;;; openui-render-test.el --- ERT tests for native OpenUI views -*- lexical-binding: t; -*-
+;;; openui-render-test.el --- ERT tests for native OpenUI views -*- lexical-binding: t; no-byte-compile: t; -*-
 
 ;;; Commentary:
 ;; Exercise the native buffer and its interactive commands in batch Emacs.

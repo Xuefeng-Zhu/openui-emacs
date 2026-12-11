@@ -1,4 +1,4 @@
-;;; openui-test.el --- Unit and streaming tests for OpenUI -*- lexical-binding: t; -*-
+;;; openui-test.el --- Unit and streaming tests for OpenUI -*- lexical-binding: t; no-byte-compile: t; -*-
 
 ;;; Commentary:
 ;; Check chunk boundaries and the invariants relied on by the renderer.

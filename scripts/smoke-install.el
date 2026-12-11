@@ -1,4 +1,4 @@
-;;; smoke-install.el --- Test OpenUI installation in a clean profile -*- lexical-binding: t; -*-
+;;; smoke-install.el --- Test OpenUI installation in a clean profile -*- lexical-binding: t; no-byte-compile: t; -*-
 
 ;;; Commentary:
 ;; Install from a local checkout and invoke both demos through their autoloads.
@@ -66,6 +66,7 @@
           ;; package-vc writes generated files into the linked checkout.
           (openui-smoke--copy-checkout checkout)
           (dolist (file '("tests/openui-llm-test.el" "tests/openui-chat-test.el"
+                          "tests/openui-test-helpers.el"
                           "scripts/bench-stream.el" "scripts/smoke-install.el" "examples/stream.el"))
             (should (file-regular-p (expand-file-name file checkout))))
           (make-directory packages)
@@ -76,7 +77,11 @@
              `(progn
                 (require 'package-vc)
                 (setq package-user-dir ,packages package-archives nil)
-                (package-vc-install-from-checkout ,checkout "openui")))))
+                (package-vc-install-from-checkout ,checkout "openui")
+                (let ((tests (expand-file-name "tests" ,checkout)))
+                  (dolist (entry load-history)
+                    (when (and (car entry) (file-in-directory-p (car entry) tests))
+                      (error "OpenUI installation loaded test code: %s" (car entry)))))))))
           (dolist (directory '("tests" "scripts"))
             (should-not (directory-files-recursively (expand-file-name directory checkout)
                                                      "\\.elc\\'")))

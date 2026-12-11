@@ -1,4 +1,4 @@
-;;; openui-chat-test.el --- Native chat workflow tests -*- lexical-binding: t; -*-
+;;; openui-chat-test.el --- Native chat workflow tests -*- lexical-binding: t; no-byte-compile: t; -*-
 
 ;;; Commentary:
 ;; Drive conversations with synthetic completions and real native controls.
@@ -7,7 +7,9 @@
 
 (require 'ert)
 (require 'openui-chat)
-(require 'openui-llm-test "tests/openui-llm-test")
+(require 'openui-test-helpers
+         (expand-file-name "openui-test-helpers"
+                           (file-name-directory (or load-file-name buffer-file-name))))
 
 (defun openui-chat-test--delta (request text)
   "Deliver TEXT to REQUEST as an SSE completion event."
@@ -57,7 +59,7 @@
             (openui-view-edit-field (widget-field-start (car widget-field-list)) "Emacs")
             (should (equal (gethash "$topic" (openui-runtime-state runtime)) "Emacs"))
             (openui-chat-test--click "Submit topic")
-            (openui-llm-test--wait (lambda () (= (length requests) 2)))
+            (openui-test--wait (lambda () (= (length requests) 2)))
             (let* ((history (car messages))
                    (message (gethash "content" (car (last history))))
                    (context (openui-json-parse (substring message (length "Use topic\ncontext and form values = ")))))
@@ -70,7 +72,7 @@
             (funcall (openui-llm--request-decoder (car requests)) "data: [DONE]\n\n")
             (should (string-search "Second reply" (buffer-string)))
             (openui-chat-test--click "Suggest a topic")
-            (openui-llm-test--wait (lambda () (= (length requests) 3)))
+            (openui-test--wait (lambda () (= (length requests) 3)))
             (should (string-prefix-p "Suggest a topic" (openui-chat--turn-message openui-chat--active)))))
       (kill-buffer buffer))))
 
