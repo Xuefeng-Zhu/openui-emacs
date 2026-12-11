@@ -45,7 +45,7 @@ Both functions receive a row and a column index; CELL also receives its width."
     (let* ((widths (cl-loop for title in headers for col from 0
                             collect (cl-loop for row in rows
                                              maximize (funcall width row col) into cells
-                                             finally return (max cells (+ 2 (string-width title))))))
+                                             finally return (max (or cells 0) (+ 2 (string-width title))))))
            (column (car openui-render--local))
            (separator (openui-render--glyph " │ " " | ")))
       (cl-loop for title in headers for index from 0 for size in widths do

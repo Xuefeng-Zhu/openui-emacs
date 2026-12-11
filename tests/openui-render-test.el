@@ -185,6 +185,56 @@
         (kill-buffer buffer)
         (openui-runtime-close runtime)))))
 
+(defconst openui-render-test--ticket-tracker
+  "root = Stack([CardHeader(\"Tickets\"), form, createError, tbl])
+$title = \"\"
+$priority = \"medium\"
+tickets = Query(\"list_tickets\", {}, {rows: []})
+createResult = Mutation(\"create_ticket\", {title: $title, priority: $priority})
+form = Form(\"create\", Buttons([submitBtn]), [titleField, priorityField])
+titleField = FormControl(\"Title\", Input(\"title\", \"Ticket title\", \"text\", {required: true}, $title))
+priorityField = FormControl(\"Priority\", Select(\"priority\", [SelectItem(\"low\", \"Low\"), SelectItem(\"medium\", \"Medium\"), SelectItem(\"high\", \"High\")], null, null, $priority))
+submitBtn = Button(\"Create\", Action([@Run(createResult), @Run(tickets), @Reset($title, $priority)]), \"primary\")
+createError = createResult.status == \"error\" ? Callout(\"error\", \"Could not create the ticket\", createResult.error) : null
+tbl = Table([Col(\"Title\", tickets.rows.title), Col(\"Priority\", tickets.rows.priority)])"
+  "Ticket tracker from the OpenUI queries and mutations documentation.")
+
+
+(ert-deftest openui-view-empty-tables-charts-and-lists ()
+  (openui-render-test--view
+      "root = Stack([TextContent(\"ok\"),Table([Col(\"X\",[])])])"
+    (openui-render-test--search "ok")
+    (should (button-at (openui-render-test--search "X"))))
+  (openui-render-test--view
+      (concat "root = Stack([EditableTable(\"scores\", [{type:\"number\",key:\"Score\",header:\"\"}], []), "
+              "BarChart([], [Series(\"Empty\", [])]), LineChart([], []), PieChart([], []), "
+              "ScatterChart([ScatterSeries(\"Empty\", [])]), ListBlock([]), TextContent(\"Still here\")])")
+    (should (button-at (openui-render-test--search "Score")))
+    (openui-render-test--search "Still here")))
+
+(ert-deftest openui-view-ticket-tracker-creates-first-ticket ()
+  (let* ((rows [])
+         (tools (openui-object
+                 "list_tickets" (lambda (_args) (openui-object "rows" rows))
+                 "create_ticket" (lambda (args) (setq rows (vector args)) (aref rows 0))))
+         (runtime (openui-runtime-create nil :tools tools))
+         (buffer (openui-view-mount runtime)))
+    (unwind-protect
+        (with-current-buffer buffer
+          (openui-runtime-load runtime openui-render-test--ticket-tracker)
+          (should-not openui-view--diagnostics)
+          (should (button-at (openui-render-test--search "[Create]")))
+          (openui-view-next-control)
+          (openui-view-edit-field (point) "First ticket")
+          (openui-render-test--press "[Create]")
+          (should-not openui-view--diagnostics)
+          (openui-render-test--search "First ticket")
+          (should (equal (gethash "title" (aref rows 0)) "First ticket"))
+          (should (equal (gethash "priority" (aref rows 0)) "medium"))
+          (should (equal (gethash "$title" (openui-runtime-state runtime)) "")))
+      (kill-buffer buffer)
+      (openui-runtime-close runtime))))
+
 (ert-deftest openui-view-bundled-library-complete ()
   (let* ((components (openui-library-components (openui-library-default)))
          (known (hash-table-keys components)))
