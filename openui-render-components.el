@@ -229,9 +229,9 @@ Constrain its display to SIZE pixels when provided."
            (description (format "[Image: %s]" alt))
            (image (openui-render--image-object source)))
       (when (and image (numberp size) (< 0 size 1.0e+INF))
-        (setq image (copy-sequence image))
-        (setf (image-property image :max-width) size
-              (image-property image :max-height) size))
+        (setq image (cons 'image
+                          (plist-put (plist-put (copy-sequence (cdr image)) :max-width size)
+                                     :max-height size))))
       (insert (propertize description 'face 'openui-image 'help-echo alt
                           'openui-description alt 'display image))
       (openui-render--end-line))))
