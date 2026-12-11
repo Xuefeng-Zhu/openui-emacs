@@ -18,6 +18,10 @@
 (require 'openui-edit)
 (require 'openui-runtime)
 (require 'openui-serialize)
+(require 'openui-render)
+
+(autoload 'openui-demo (expand-file-name "examples/demo" openui--package-directory)
+  "Replay a bundled OpenUI response into an interactive view." t)
 
 (provide 'openui)
 ;;; openui.el ends here

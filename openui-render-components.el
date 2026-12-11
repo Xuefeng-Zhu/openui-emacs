@@ -1,0 +1,441 @@
+;;; openui-render-components.el --- Bundled OpenUI component layouts -*- lexical-binding: t; -*-
+
+;;; Commentary:
+;; Map the bundled LibrarySpec to headings, panels, prose, images, and
+;; specialized chart, table, and input renderers.
+
+;;; Code:
+
+(require 'openui-markdown)
+(require 'openui-render-chart)
+(require 'openui-render-table)
+(require 'url)
+(require 'url-http)
+
+(declare-function openui-view-refresh "openui-render" ())
+
+(defvar openui-render--display-state nil)
+(defvar openui-render--image-cache nil)
+(defvar openui-view--images nil)
+(defvar openui-render--image-requests nil)
+
+(defun openui-render--children (key)
+  "Render the child slot KEY of the current component."
+  (openui-render-child (openui-render--prop key)))
+
+(defun openui-render--box-edge (top)
+  "Insert the TOP or bottom border of a box."
+  (openui-render-line (concat (if top (openui-render--glyph "┌" "+")
+                                (openui-render--glyph "└" "+"))
+                              (make-string 30 (string-to-char (openui-render--glyph "─" "-"))))
+                      'openui-border))
+
+(defun openui-render--box (draw &optional clear)
+  "Call DRAW with a box around its contents, unless CLEAR is non-nil."
+  (unless clear (openui-render--box-edge t) (openui-render--save-text))
+  (let ((openui-render--prefix
+         (if clear openui-render--prefix
+           (concat openui-render--prefix
+                   (propertize (openui-render--glyph "│ " "| ") 'face 'openui-border)))))
+    (funcall draw)
+    (openui-render--save-text))
+  (unless clear (openui-render--box-edge nil)))
+
+(defun openui-render--flow (children row gap)
+  "Draw CHILDREN in a ROW when their text fits inline, or in a column with GAP."
+  (let* ((children (seq-remove (lambda (child) (memq child '(nil :null))) children))
+         (inline (and row children
+                      (seq-every-p
+                       (lambda (child)
+                         (and (openui-element-p child)
+                              (member (openui-element-type child)
+                                      '("Button" "IconButton" "Tag" "Icon" "Label"))))
+                       children))))
+    (let ((openui-render--inline inline))
+      (cl-loop for child in (append children nil) for first = t then nil do
+               (unless (or first inline) (insert gap))
+               (openui-render-child child)))
+    (when inline (insert "\n"))))
+
+(defun openui-render--container ()
+  "Draw a card or stack with the specified flow."
+  (openui-render--box
+   (lambda ()
+     (openui-render--flow (openui-render--prop "children")
+                          (equal (openui-render--prop "direction") "row")
+                          (if (member (openui-render--prop "gap") '("l" "xl" "2xl")) "\n" "")))
+   (or (equal (openui-element-type openui-render--element) "Stack")
+       (equal (openui-render--prop "variant") "clear"))))
+
+(defun openui-render--heading ()
+  "Draw a heading and its subtitle."
+  (openui-render-line (or (openui-render--prop "title") (openui-render--prop "heading"))
+                      'openui-heading)
+  (openui-render-line (or (openui-render--prop "subtitle") (openui-render--prop "description"))
+                      'openui-muted))
+
+(defun openui-render--text-content ()
+  "Draw styled text content."
+  (openui-render-line (openui-render--prop "text")
+                      (pcase (openui-render--prop "size")
+                        ((or "large" "large-heavy") 'openui-heading)
+                        ("small-heavy" 'bold)
+                        ("small" 'openui-muted))))
+
+(defun openui-render--markdown ()
+  "Draw Markdown content in its chosen variant."
+  (openui-render--box
+   (lambda () (openui-markdown-insert (openui-render--prop "textMarkdown")))
+   (not (member (openui-render--prop "variant") '("card" "sunk")))))
+
+(defun openui-render--code ()
+  "Draw a code block with its language."
+  (openui-render--box
+   (lambda ()
+     (openui-render-line (openui-render--prop "language") 'openui-heading)
+     (openui-render-line (openui-render--prop "codeString") 'openui-code))))
+
+(defun openui-render--callout ()
+  "Draw a callout with its tone and description."
+  (when (eq t (openui-runtime-read openui-render--runtime (openui-render--prop "visible" t)))
+    (let* ((variant (openui-render--prop "variant" "info"))
+           (face (pcase variant
+                   ("success" 'openui-success)
+                   ("warning" 'openui-notice)
+                   ((or "error" "danger") 'openui-error)
+                   (_ 'openui-heading))))
+      (openui-render--box
+       (lambda ()
+         (openui-render-line (string-join (delq nil (list (capitalize variant) (openui-render--prop "title")))
+                                          " — ") face)
+         (when-let ((body (openui-render--prop "description")))
+           (openui-markdown-insert body)))))))
+
+(defun openui-render--image-received (status view cache url)
+  "Save image bytes from URL in CACHE owned by VIEW, using retrieval STATUS."
+  (let ((bytes (and (not (plist-get status :error))
+                    (bound-and-true-p url-http-end-of-headers)
+                    (buffer-substring-no-properties url-http-end-of-headers (point-max)))))
+    (unwind-protect
+        (when (buffer-live-p view)
+          (with-current-buffer view
+            (when (eq openui-view--images cache)
+              (puthash url (if bytes (or (ignore-errors (create-image bytes nil t)) :failed) :failed)
+                       cache)
+              (openui-view-refresh))))
+      (kill-buffer (current-buffer)))))
+
+(defun openui-render--request-image (view cache url)
+  "Start fetching URL into CACHE for VIEW."
+  (unless (gethash url cache)
+    (puthash url :pending cache)
+    (condition-case nil
+        (url-retrieve url #'openui-render--image-received (list view cache url) t t)
+      (error (puthash url :failed cache)))))
+
+(defun openui-render--image-object (source)
+  "Return the graphic for image SOURCE, queuing remote sources as needed."
+  (when (and openui-render--graphic (stringp source) (not (string-empty-p source)))
+    (cond
+     ((string-match-p (rx string-start (or "https://" "http://")) source)
+      (pcase (gethash source openui-render--image-cache)
+        ('nil (cl-pushnew source openui-render--image-requests :test #'equal) nil)
+        ((or :pending :failed) nil)
+        (image image)))
+     ((string-match (rx string-start "data:image/" (+ (not (any ";,"))) ";base64," (group (+ nonl))) source)
+      (ignore-errors (create-image (base64-decode-string (match-string 1 source)) nil t)))
+     (t (ignore-errors (create-image source))))))
+
+(defun openui-render--insert-image (alt source)
+  "Draw an image from SOURCE with ALT as its text description."
+  (when (or alt source)
+    (let* ((alt (if (and (stringp alt) (not (string-empty-p alt))) (openui-render--one-line alt) "Image"))
+           (description (format "[Image: %s]" alt))
+           (image (openui-render--image-object source)))
+      (insert (propertize description 'face 'openui-image 'help-echo alt
+                          'openui-description alt 'display image))
+      (openui-render--end-line))))
+
+(defun openui-render--image ()
+  "Draw the current image component."
+  (openui-render--insert-image (openui-render--prop "alt") (openui-render--prop "src")))
+
+(defun openui-render--gallery ()
+  "Draw a gallery of image components or image objects."
+  (seq-doseq (item (openui-render--prop "images"))
+    (if (openui-element-p item) (openui-render-child item)
+      (openui-render--insert-image (openui--get item "alt") (openui--get item "src"))
+      (openui-render-line (openui--get item "details") 'openui-muted))))
+
+(defun openui-render--separator ()
+  "Draw the horizontal or vertical separator."
+  (openui-render-line (if (equal (openui-render--prop "orientation") "vertical")
+                          (openui-render--glyph "│" "|")
+                        (make-string 30 (string-to-char (openui-render--glyph "─" "-"))))
+                      'openui-border))
+
+(defun openui-render--form ()
+  "Draw form fields and actions in their own runtime scope."
+  (let ((openui-render--form (openui-render--prop "name")))
+    (openui-render--children "fields")
+    (openui-render--children "buttons")))
+
+(defun openui-render--form-control ()
+  "Draw a field with its semantic label and hint."
+  (let ((openui-render--label (openui-render--prop "label")))
+    (openui-render--children "input"))
+  (openui-render-line (openui-render--prop "hint") 'openui-muted))
+
+(defun openui-render--button ()
+  "Draw a component with a default runtime action."
+  (let* ((type (openui-element-type openui-render--element))
+         (label (or (openui-render--prop "label") (openui-render--prop "text")
+                    (openui-render--prop "name") type))
+         (icon (openui-render--prop "icon"))
+         (display (if (and (stringp icon) (not (equal icon label)))
+                      (concat label " (" icon ")") label)))
+    (openui-render--component-button display label)
+    (openui-render--end-line)))
+
+(defun openui-render--buttons ()
+  "Draw a group of action buttons."
+  (openui-render--flow (openui-render--prop "buttons")
+                       (not (equal (openui-render--prop "direction") "column")) ""))
+
+(defun openui-render--tabs ()
+  "Draw tab triggers and the selected panel."
+  (let* ((items (seq-filter #'openui-element-p (openui-render--prop "items")))
+         (selected (or (seq-find (lambda (item)
+                                  (equal openui-render--local (gethash "value" (openui-render--props item))))
+                                items)
+                       (seq-first items))))
+    (when selected
+      (puthash openui-render--id (gethash "value" (openui-render--props selected))
+               openui-render--display-state)
+      (seq-doseq (item items)
+        (let* ((props (openui-render--props item))
+               (label (gethash "trigger" props))
+               (active (eq item selected)))
+          (openui-render-button (format (if active "[* %s]" "[%s]") label)
+                                (list #'openui-render--local-set openui-render--id (gethash "value" props))
+                                (format "Show %s tab" label) (and active 'openui-selected))
+          (insert " ")))
+      (insert "\n")
+      (openui-render--indent selected))))
+
+(defun openui-render--accordion ()
+  "Draw the items of an accordion."
+  (openui-render--children "items"))
+
+(defun openui-render--accordion-item ()
+  "Draw one accordion trigger and its expanded content."
+  (let* ((label (openui-render--prop "trigger"))
+         (open (eq openui-render--local t)))
+    (openui-render-button (format "[%s %s]" (if open "-" "+") label)
+                          (list #'openui-render--local-set openui-render--id (if open :false t))
+                          (format "%s %s" (if open "Collapse" "Expand") label)
+                          (and open 'openui-selected))
+    (insert "\n")
+    (when open (openui-render--indent (openui-render--prop "content")))))
+
+(defun openui-render--modal-close (id binding)
+  "Close the modal at ID by clearing BINDING or marking it dismissed."
+  (if (openui-binding-p binding)
+      (openui-runtime-set openui-view--runtime (openui-binding-name binding) :false)
+    (openui-render--local-set id :closed)))
+
+(defun openui-render--modal ()
+  "Draw an open modal with a close control."
+  (let ((open (openui-render--prop "open" t)))
+    (when (and (not (eq openui-render--local :closed))
+               (eq (openui-runtime-read openui-render--runtime open) t))
+      (openui-render--box
+       (lambda ()
+         (openui-render--insert (openui-render--one-line (openui-render--prop "title")) 'openui-heading)
+         (insert " ")
+         (openui-render-button "[Close]" (list #'openui-render--modal-close openui-render--id open)
+                               "Close dialog")
+         (insert "\n")
+         (openui-render--children "children"))))))
+
+(defun openui-render--carousel ()
+  "Draw the current slide with next and previous controls."
+  (let* ((items (seq-filter #'openui-element-p (openui-render--prop "children")))
+         (count (length items)))
+    (when (> count 0)
+      (let* ((index (or (seq-position items openui-render--local
+                                      (lambda (item id) (equal (openui-element-identity item) id))) 0))
+             (current (elt items index))
+             (previous (elt items (mod (1- index) count)))
+             (next (elt items (mod (1+ index) count))))
+        (puthash openui-render--id (openui-element-identity current) openui-render--display-state)
+        (when (> count 1)
+          (openui-render-button "[Previous]" (list #'openui-render--local-set openui-render--id
+                                                   (openui-element-identity previous)) "Previous slide")
+          (insert (format " %d/%d " (1+ index) count))
+          (openui-render-button "[Next]" (list #'openui-render--local-set openui-render--id
+                                               (openui-element-identity next)) "Next slide")
+          (insert "\n"))
+        (openui-render--indent current)))))
+
+(defun openui-render--steps ()
+  "Draw the numbered stages of a procedure."
+  (cl-loop for item across (vconcat (openui-render--prop "items"))
+           for index from 1 do
+           (openui-render--insert (format "%d.\n" index) 'openui-muted)
+           (openui-render--indent item)))
+
+(defun openui-render--step ()
+  "Draw the title and content of a step."
+  (openui-render-line (openui-render--prop "title") 'openui-heading)
+  (openui-render--indent (openui-render--prop "details")))
+
+(defun openui-render--tag ()
+  "Draw a tag with an optional icon."
+  (openui-render-line (format "[%s]" (string-join
+                                      (delq nil (list (openui-render--prop "icon") (openui-render--prop "text")))
+                                      " ")) 'openui-selected))
+
+(defun openui-render--list-item ()
+  "Draw a titled list item with an optional image or action."
+  (let ((image (openui-render--prop "image"))
+        (title (openui-render--prop "title"))
+        (subtitle (openui-render--prop "subtitle"))
+        (action (openui-render--prop "action")))
+    (openui-render--insert (openui-render--glyph "• " "- ") 'openui-muted)
+    (openui-render-line title 'openui-heading)
+    (openui-render-line subtitle 'openui-muted)
+    (openui-render--insert-image (openui--get image "alt") (openui--get image "src"))
+    (when action
+      (openui-render--component-button (openui-render--prop "actionLabel" title))
+      (openui-render--end-line))))
+
+(defun openui-render--variant-text ()
+  "Draw text and subtext using their variant."
+  (let ((variant (openui-render--prop "variant")))
+    (openui-render-line (openui-render--prop "value")
+                        (cond ((equal (openui-element-type openui-render--element) "BoldText") 'bold)
+                              ((member variant '("muted" "secondary")) 'openui-muted)
+                              ((member variant '("heading" "title")) 'openui-heading)))
+    (openui-render-line (openui-render--prop "subtext") 'openui-muted)))
+
+(defun openui-render--icon ()
+  "Draw an icon with its textual name."
+  (openui-render-line (format "[%s]" (openui-render--prop "name")) 'openui-muted))
+
+(defun openui-render--media-text ()
+  "Draw a titled icon or image with its subtitle."
+  (when-let ((icon (openui-render--prop "icon")))
+    (openui-render--insert (format "[%s] " icon) 'openui-muted))
+  (openui-render--image)
+  (openui-render-line (openui-render--prop "title")
+                      (if (eq (openui-render--prop "bold") t) 'bold 'openui-heading))
+  (openui-render-line (openui-render--prop "subtitle") 'openui-muted))
+
+(defun openui-render--metric ()
+  "Draw a metric with its trend and optional previous value."
+  (let ((trend (openui-render--prop "trend"))
+        (previous (openui-render--prop "previousValue")))
+    (openui-render--insert (openui-render--text (openui-render--prop "value")) 'openui-heading)
+    (when previous
+      (insert " ")
+      (openui-render--insert (openui-render--text previous) '(:strike-through t)))
+    (when trend
+      (insert " ")
+      (openui-render--insert (pcase trend ("up" (openui-render--glyph "↑" "^"))
+                                    ("down" (openui-render--glyph "↓" "v")) (_ trend))
+                            (pcase trend ("up" 'openui-success) ("down" 'openui-error))))
+    (insert "\n")
+    (openui-render-line (openui-render--prop "subtext") 'openui-muted)))
+
+(defun openui-render--card-block ()
+  "Draw a series of cards with an optional block action."
+  (openui-render--children "items")
+  (when (openui-render--prop "action")
+    (openui-render--component-button "Open" "Open card group action")
+    (openui-render--end-line)))
+
+(defun openui-render--card-item ()
+  "Draw one snippet, overview, context, composite, or visual card."
+  (openui-render--box
+   (lambda ()
+     (openui-render--insert-image (openui-render--prop "bgImageAlt") (openui-render--prop "bgImageSrc"))
+     (dolist (key '("title" "lhs" "rhs" "top" "bottom" "header" "body" "tag"))
+       (openui-render--children key))
+     (when-let ((footer (openui-render--prop "footer")))
+       (openui-render-child (gethash "left" footer))
+       (openui-render-child (gethash "right" footer))))))
+
+(defun openui-render--option ()
+  "Draw a choice item used as a standalone component."
+  (openui-render-line (or (openui-render--prop "label") (openui-render--prop "title")
+                          (openui-render--prop "name") (openui-render--prop "value")) 'openui-heading)
+  (openui-render-line (or (openui-render--prop "description") (openui-render--prop "subtitle"))
+                      'openui-muted)
+  (openui-render--children "topContent"))
+
+(defun openui-render--series ()
+  "Draw a standalone series, slice, point, or column."
+  (let ((title (or (openui-render--prop "category") (openui-render--prop "name")
+                   (openui-render--prop "label"))))
+    (openui-render-line title 'openui-heading)
+    (pcase (openui-element-type openui-render--element)
+      ("Point" (openui-render-line
+                (format "(%s, %s%s)" (openui-render--prop "x") (openui-render--prop "y")
+                        (if-let ((z (openui-render--prop "z"))) (format ", %s" z) ""))))
+      (_ (dolist (key '("values" "value" "points" "data")) (openui-render--children key))))))
+
+(defconst openui-render--builtin-groups
+  '((openui-render--container "Card" "Stack")
+    (openui-render--heading "CardHeader" "InlineHeader")
+    (openui-render--text-content "TextContent")
+    (openui-render--markdown "MarkDownRenderer")
+    (openui-render--callout "Callout" "TextCallout")
+    (openui-render--image "Image" "ImageBlock")
+    (openui-render--gallery "ImageGallery")
+    (openui-render--code "CodeBlock")
+    (openui-render--table "Table")
+    (openui-render--editable-table "EditableTable")
+    (openui-render--form "Form")
+    (openui-render--form-control "FormControl")
+    ((lambda () (openui-render-line (openui-render--prop "text") 'openui-heading)) "Label")
+    (openui-render--input "Input" "TextArea" "Select" "DatePicker" "Slider" "CheckBoxGroup"
+                          "RadioGroup" "SwitchGroup" "Chips" "OptionCards")
+    (openui-render--option "SelectItem" "CheckBoxItem" "RadioItem" "SwitchItem" "ChipItem" "OptionCard")
+    (openui-render--button "Button" "IconButton" "FollowUpItem")
+    (openui-render--buttons "Buttons")
+    (openui-render--tabs "Tabs")
+    ((lambda () (openui-render--children "content")) "TabItem")
+    (openui-render--accordion "Accordion")
+    (openui-render--accordion-item "AccordionItem")
+    (openui-render--steps "Steps")
+    (openui-render--step "StepsItem")
+    (openui-render--carousel "Carousel")
+    (openui-render--separator "Separator")
+    ((lambda () (openui-render--flow (openui-render--prop "tags") t "")) "TagBlock")
+    (openui-render--tag "Tag")
+    (openui-render--icon "Icon")
+    (openui-render--entities "EntityList")
+    ((lambda () (openui-render--children "items")) "ListBlock" "FollowUpBlock")
+    (openui-render--list-item "ListItem")
+    (openui-render--variant-text "Text" "BoldText")
+    (openui-render--media-text "IconText" "ImageText" "ImageTextLarge")
+    (openui-render--metric "MetricIndicatorInline" "MetricIndicatorWithStrikethrough")
+    (openui-render--card-block "SnippetCardBlock" "OverviewCardBlock" "ContextCardBlock"
+                               "CompositeCardBlock" "VisualCardBlock")
+    (openui-render--card-item "SnippetCardItem" "OverviewCardItem" "ContextCardItem"
+                              "CompositeCardItem" "VisualCardItem")
+    (openui-render--modal "Modal")
+    (openui-render--series "Series" "ScatterSeries" "Slice" "Point" "Col"))
+  "Layout functions and the bundled components they implement.")
+
+(defconst openui-render--builtins
+  (let ((table (openui-object)))
+    (dolist (entry openui-render--builtin-groups)
+      (dolist (type (cdr entry)) (puthash type (car entry) table)))
+    (dolist (type openui-render--chart-types) (puthash type #'openui-render--chart table))
+    table)
+  "Native renderer for each bundled component.")
+
+(provide 'openui-render-components)
+;;; openui-render-components.el ends here

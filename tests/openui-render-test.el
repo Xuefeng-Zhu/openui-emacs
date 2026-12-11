@@ -1,0 +1,275 @@
+;;; openui-render-test.el --- ERT tests for native OpenUI views -*- lexical-binding: t; -*-
+
+;;; Commentary:
+;; Exercise the native buffer and its interactive commands in batch Emacs.
+
+;;; Code:
+
+(require 'ert)
+(require 'openui)
+
+(defmacro openui-render-test--view (source &rest body)
+  "Mount SOURCE and evaluate BODY in a native buffer with RUNTIME available."
+  (declare (indent 1))
+  `(let* ((runtime (openui-runtime-create))
+          (buffer (openui-view-mount runtime)))
+     (unwind-protect
+         (with-current-buffer buffer
+           (openui-runtime-load runtime ,source)
+           (goto-char (point-min))
+           (should-not openui-view--diagnostics)
+           ,@body)
+       (kill-buffer buffer)
+       (openui-runtime-close runtime))))
+
+(defun openui-render-test--search (text)
+  "Find TEXT and return its starting position without moving point."
+  (save-excursion
+    (goto-char (point-min))
+    (should (search-forward text nil t))
+    (match-beginning 0)))
+
+(defun openui-render-test--press (text)
+  "Activate the control labelled TEXT through the view's command."
+  (openui-view-activate (openui-render-test--search text)))
+
+(defun openui-render-test--field (id)
+  "Return the first live widget for component ID."
+  (let ((identity (openui-element-identity (car (openui-runtime-find openui-view--runtime id)))))
+    (seq-some (lambda (part)
+                (and (equal identity (car (openui-render--part-key (openui-view--fragment-part part))))
+                     (openui-view--fragment-widget part)))
+              openui-view--fragments)))
+
+(ert-deftest openui-view-bundled-library-complete ()
+  (let* ((components (openui-library-components (openui-library-default)))
+         (known (hash-table-keys components)))
+    (should (= (length known) 84))
+    (should (= (hash-table-count openui-render--builtins) 84))
+    (dolist (name known)
+      (should (functionp (gethash name openui-render--builtins))))))
+
+(ert-deftest openui-view-layout-prose-images-and-sortable-table ()
+  (let ((openui-ascii t))
+    (openui-render-test--view
+        (concat "root = Card([CardHeader(\"Details\", \"Subtitle\"), doc, image, data])\n"
+                "doc = MarkDownRenderer(\"# Heading\\n**bold** *italic* `code` [site](https://example.org)\\n- List\")\n"
+                "image = Image(\"Sunrise\", \"photo.png\")\n"
+                "data = Table([Col(\"Name\", [\"longer\", \"a\"]), Col(\"Count\", [12, 2], \"number\")])")
+      (should (derived-mode-p 'special-mode))
+      (should (string-prefix-p "+-" (buffer-string)))
+      (let ((title (openui-render-test--search "Details")))
+        (should (eq (get-text-property title 'face) 'openui-heading))
+        (should (equal (substring-no-properties (get-text-property title 'line-prefix)) "| ")))
+      (should (eq (get-text-property (openui-render-test--search "bold") 'face) 'bold))
+      (should (eq (get-text-property (openui-render-test--search "italic") 'face) 'italic))
+      (should (eq (get-text-property (openui-render-test--search "code") 'face) 'openui-code))
+      (should (equal (get-text-property (openui-render-test--search "Sunrise") 'openui-description)
+                     "Sunrise"))
+      (openui-render-test--search "- List")
+      (let (opened)
+        (cl-letf (((symbol-function 'browse-url) (lambda (url &rest _) (setq opened url))))
+          (openui-render-test--press "site")
+          (should (equal opened "https://example.org"))))
+      (let ((start (openui-render-test--search "longer")))
+        (should (string-match-p "longer +| +12" (buffer-substring-no-properties start (point-max)))))
+      (openui-render-test--press "Count")
+      (should (< (openui-render-test--search "a      |") (openui-render-test--search "longer")))
+      (openui-render-test--press "Count")
+      (should (> (openui-render-test--search "a      |") (openui-render-test--search "longer"))))))
+
+(ert-deftest openui-view-actions-and-inline-validation ()
+  (openui-render-test--view
+      (concat "root = Form(\"contact\", Buttons([send, link]), [FormControl(\"Address\", email, \"Hint\")])\n"
+              "$email = \"\"\nemail = Input(\"email\", \"Email\", \"email\", {required:true, email:true}, $email)\n"
+              "send = Button(\"Send\", @ToAssistant(\"Saved\"))\n"
+              "link = Button(\"Open site\", @OpenUrl(\"https://example.org\"))")
+    (let* (events opened
+           (widget (openui-render-test--field "email"))
+           (position (widget-field-start widget)))
+      (add-hook 'openui-to-assistant-functions (lambda (event) (push event events)) nil t)
+      (should (equal (widget-get widget :help-echo) "Address"))
+      (should (eq (key-binding (kbd "TAB")) #'openui-view-next-control))
+      (openui-view-next-control)
+      (should (= (point) position))
+      (should (eq (key-binding (kbd "RET")) #'openui-view-activate))
+      (openui-view-next-control)
+      (should (button-at (point)))
+      (openui-view-activate)
+      (should (eq (get-text-property (openui-render-test--search "This field is required") 'face)
+                  'openui-error))
+      (should-not events)
+      (openui-view-previous-control)
+      (should (eq (openui-view--widget-at (point)) widget))
+      (openui-view-edit-field (point) "bad")
+      (openui-render-test--search "Please enter a valid email")
+      (openui-view-edit-field (widget-field-start widget) "me@example.org")
+      (should (equal (gethash "$email" (openui-runtime-state runtime)) "me@example.org"))
+      (should-not (string-match-p "Please enter a valid email" (buffer-string)))
+      (openui-render-test--press "[Send]")
+      (should (equal (gethash "humanFriendlyMessage" (car events)) "Saved"))
+      (should (equal (gethash "formName" (car events)) "contact"))
+      (cl-letf (((symbol-function 'browse-url) (lambda (url &rest _) (setq opened url))))
+        (openui-render-test--press "[Open site]")
+        (should (equal opened "https://example.org"))))))
+
+(ert-deftest openui-view-choice-controls-and-editable-cells ()
+  (openui-render-test--view
+      (concat "root = Stack([choice, checks, radio, slider, sheets])\n"
+              "$choice = \"red\"\n"
+              "choice = Select(\"choice\", [SelectItem(\"red\", \"Red\"), SelectItem(\"blue\", \"Blue\")], null, null, $choice)\n"
+              "checks = CheckBoxGroup(\"checks\", [CheckBoxItem(\"Accept\", \"Permission\", \"yes\", false)])\n"
+              "radio = RadioGroup(\"radio\", [RadioItem(\"First\", \"One\", \"one\"), RadioItem(\"Second\", \"Two\", \"two\")])\n"
+              "slider = Slider(\"volume\", \"discrete\", 0, 10, 2, [2])\n"
+              "sheets = EditableTable(\"scores\", [{type:\"number\",key:\"a\",header:\"Score\"}], [{id:\"r\",values:[3]}])")
+    (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "Blue")))
+      (openui-render-test--press "[Red]"))
+    (should (equal (gethash "$choice" (openui-runtime-state runtime)) "blue"))
+    (openui-render-test--press "[ ] Accept")
+    (openui-render-test--search "[x] Accept")
+    (openui-render-test--press "( ) Second")
+    (openui-render-test--search "(*) Second")
+    (openui-render-test--press "[+]")
+    (openui-render-test--search "[-] 4 [+]")
+    (let ((widget (openui-render-test--field "sheets")))
+      (openui-view-edit-field (widget-field-start widget) "7")
+      (let* ((element (car (openui-runtime-find runtime "sheets")))
+             (rows (openui-runtime-read-field runtime (openui-element-field element) nil)))
+        (should (openui-json-equal (gethash "values" (aref rows 0)) [7]))))))
+
+(ert-deftest openui-view-streaming-keeps-widget-point-window-and-panel ()
+  (let* ((runtime (openui-runtime-create))
+         (parser (openui-parser-create))
+         (buffer (openui-view-mount runtime)))
+    (unwind-protect
+        (save-window-excursion
+          (switch-to-buffer buffer)
+          (openui-runtime-load
+           runtime (openui-parser-push
+                    parser (concat "root = Stack([before, input, tabs, after])\n$value = \"seed\"\n"
+                                   "input = Input(\"name\", \"Name\", \"text\", null, $value)\n"
+                                   "tabs = Tabs([early, TabItem(\"a\", \"One\", [TextContent(\"Kept tab\")]), "
+                                   "TabItem(\"b\", \"Two\", [TextContent(\"Chosen tab\")])])\n")))
+          (should openui-view--streaming)
+          (should-not (string-match-p "before\\|early\\|after" (buffer-string)))
+          (openui-render-test--press "[Two]")
+          (let* ((widget (openui-render-test--field "input"))
+                 (identity (openui-element-identity (car (openui-runtime-find runtime "input"))))
+                 (overlay (gethash identity openui-view--regions))
+                 (start (openui-render-test--search "Name")))
+            (openui-view-edit-field (widget-field-start widget) "typed")
+            (goto-char (+ 2 (widget-field-start widget)))
+            (set-window-start (selected-window) start t)
+            (openui-runtime-load
+             runtime (openui-parser-push
+                      parser (concat "before = TextContent(\"Arrived before\")\n"
+                                     "early = TabItem(\"z\", \"Early\", [TextContent(\"Early body\")])\n"
+                                     "after = TextContent(\"New tail\")\n")))
+            (should (equal (widget-value widget) "typed"))
+            (should (eq widget (openui-render-test--field "input")))
+            (should (eq overlay (gethash identity openui-view--regions)))
+            (should (= (point) (+ 2 (widget-field-start widget))))
+            (should (= (window-start) (openui-render-test--search "Name")))
+            (openui-render-test--search "[* Two]")
+            (openui-render-test--search "Chosen tab")
+            (openui-render-test--search "Arrived before")
+            (openui-runtime-load runtime (openui-parser-finish parser))
+            (should-not openui-view--streaming)
+            (should (eq widget (openui-render-test--field "input")))))
+      (kill-buffer buffer)
+      (openui-runtime-close runtime))))
+
+(ert-deftest openui-view-chart-terminal-and-svg-dom ()
+  (let* ((source (concat "root = LineChart([\"Mon\", \"Tue\", \"Wed\"], "
+                         "[Series(\"Sales\", [0, 1, 2])], null, \"Days\", \"Sales\")"))
+         svg)
+    (cl-letf (((symbol-function 'display-graphic-p) #'ignore)
+              ((symbol-function 'char-displayable-p) (lambda (&rest _) t)))
+      (openui-render-test--view source
+        (let ((position (openui-render-test--search "▁▄█")))
+          (should (eq (get-text-property position 'face) 'openui-chart))
+          (should (string-match-p "Wed 2" (get-text-property position 'openui-description))))))
+    (openui-render-test--view
+        "root = BarChart([\"Jan\", \"Feb\"], [Series(\"Sales\", [2, -4])])"
+      (should (string-match-p "Jan" (buffer-string))))
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+              ((symbol-function 'svg-image) (lambda (dom &rest _) (setq svg dom) '(image :type svg))))
+      (openui-render-test--view source
+        (should (eq (dom-tag svg) 'svg))
+        (should (equal (dom-attr svg 'role) "img"))
+        (should (string-match-p "Tue 1" (dom-text (car (dom-by-tag svg 'desc)))))
+        (should (= (length (dom-by-tag svg 'polyline)) 1))
+        (should (= (length (dom-by-tag svg 'circle)) 3))
+        (should (equal (get-text-property (point-min) 'display) '(image :type svg)))))))
+
+(ert-deftest openui-view-graphic-image-keeps-description ()
+  (let (source)
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+              ((symbol-function 'create-image)
+               (lambda (file &rest _) (setq source file) '(image :type png))))
+      (openui-render-test--view "root = Image(\"Map legend\", \"map.png\")"
+        (should (equal source "map.png"))
+        (should (equal (get-text-property (point-min) 'display) '(image :type png)))
+        (should (equal (get-text-property (point-min) 'help-echo) "Map legend"))))))
+
+(ert-deftest openui-view-render-error-keeps-last-good-buffer ()
+  (let* ((library (openui-library-load (expand-file-name "spec/library.json" openui--package-directory)))
+         (runtime (openui-runtime-create library))
+         (buffer (openui-view-mount runtime)))
+    (unwind-protect
+        (with-current-buffer buffer
+          (openui-define-component
+           "StatusBox" (openui-object "properties" (openui-object "label" (openui-object "type" "string"))
+                                      "required" ["label"])
+           (lambda (props)
+             (let ((label (gethash "label" props)))
+               (openui-render-line label 'openui-heading)
+               (when (equal label "Broken") (error "Failed custom layout")))) library)
+          (openui-runtime-load runtime "root = StatusBox(\"Ready\")")
+          (openui-render-test--search "Ready")
+          (openui-runtime-load runtime "root = Stack([TextContent(\"Partial replacement\"), StatusBox(\"Broken\")])")
+          (should (equal (buffer-string) "Ready\n"))
+          (openui-view-toggle-diagnostics)
+          (openui-render-test--search "render-error")
+          (openui-render-test--search "Failed custom layout")
+          (openui-runtime-load runtime "root = StatusBox(\"Recovered\")")
+          (openui-render-test--search "Recovered")
+          (openui-render-test--search "No diagnostics")
+          (should-not openui-view--diagnostics))
+      (kill-buffer buffer)
+      (openui-runtime-close runtime))))
+
+(ert-deftest openui-view-tools-offer-retry ()
+  (let* (requests
+         (runtime (openui-runtime-create
+                   nil :provider (lambda (name _args resolve reject)
+                                   (push (list name resolve reject) requests) nil)))
+         (buffer (openui-view-mount runtime)))
+    (unwind-protect
+        (with-current-buffer buffer
+          (openui-runtime-load
+           runtime (concat "root = Stack([TextContent(read.text), Button(\"Write\", @Run(write))])\n"
+                           "read = Query(\"get\", {}, {text:\"Default\"})\nwrite = Mutation(\"put\", {})"))
+          (openui-render-test--search "Default")
+          (openui-render-test--search "read — Loading")
+          (funcall (nth 2 (car requests)) "Disconnected")
+          (openui-render-test--search "Disconnected")
+          (openui-render-test--press "[Retry]")
+          (should (= (length requests) 2))
+          (should (equal (caar requests) "get"))
+          (funcall (nth 1 (car requests)) (openui-object "text" "Fetched"))
+          (openui-render-test--search "Fetched")
+          (openui-render-test--press "[Write]")
+          (openui-render-test--search "write — Loading")
+          (funcall (nth 2 (car requests)) "Unable to write")
+          (openui-render-test--search "Unable to write")
+          (openui-render-test--press "[Retry]")
+          (should (= (length requests) 4))
+          (should (equal (caar requests) "put"))
+          (funcall (nth 1 (car requests)) t)
+          (should-not (string-match-p "Loading\\|Retry" (buffer-string))))
+      (kill-buffer buffer)
+      (openui-runtime-close runtime))))
+
+(provide 'openui-render-test)
+;;; openui-render-test.el ends here

@@ -1,0 +1,192 @@
+;;; openui-render-table.el --- Tabular OpenUI layouts -*- lexical-binding: t; -*-
+
+;;; Commentary:
+;; Draw column-oriented data and editable spreadsheets with aligned cells.
+
+;;; Code:
+
+(require 'openui-render-controls)
+
+(defun openui-render--table-pad (text width &optional left)
+  "Pad TEXT to display WIDTH, on the LEFT when non-nil."
+  (let ((pad (make-string (max 0 (- width (string-width text))) ?\s)))
+    (if left (concat pad text) (concat text pad))))
+
+(defun openui-render--table-status (column)
+  "Return the sort suffix for COLUMN."
+  (when (equal (car openui-render--local) column)
+    (if (cdr openui-render--local)
+        (openui-render--glyph " ↓" " v")
+      (openui-render--glyph " ↑" " ^"))))
+
+(defun openui-render--table-sort (id column)
+  "Sort the table ID by COLUMN, reversing a repeated sort."
+  (let ((previous (gethash id openui-view--display-state)))
+    (openui-render--local-set id (cons column (and (equal column (car previous))
+                                                   (not (cdr previous)))))))
+
+(defun openui-render--table-less-p (left right)
+  "Compare table cells LEFT and RIGHT in ascending order."
+  (cond ((memq left '(nil :null)) (not (memq right '(nil :null))))
+        ((memq right '(nil :null)) nil)
+        ((and (numberp left) (numberp right)) (< left right))
+        (t (string-lessp (downcase (openui-render--one-line left))
+                         (downcase (openui-render--one-line right))))))
+
+(defun openui-render--table-grid (headers rows cell width)
+  "Draw HEADERS and ROWS using CELL to insert values and WIDTH to measure them.
+Both functions receive a row and a column index; CELL also receives its width."
+  (when headers
+    (let* ((widths (cl-loop for title in headers for col from 0
+                            collect (cl-loop for row in rows
+                                             maximize (funcall width row col) into cells
+                                             finally return (max cells (+ 2 (string-width title))))))
+           (column (car openui-render--local))
+           (separator (openui-render--glyph " │ " " | ")))
+      (cl-loop for title in headers for index from 0 for size in widths do
+               (when (> index 0) (openui-render--insert separator 'openui-border))
+               (let ((label (concat title (openui-render--table-status index))))
+                 (openui-render-button label (list #'openui-render--table-sort openui-render--id index)
+                                       (format "Sort by %s" title)
+                                       (if (equal index column) 'openui-selected 'openui-heading))
+                 (insert (make-string (max 0 (- size (string-width label))) ?\s))))
+      (insert "\n")
+      (openui-render-line
+       (mapconcat (lambda (size)
+                    (make-string size (string-to-char (openui-render--glyph "─" "-"))))
+                  widths (openui-render--glyph "─┼─" "-+-")) 'openui-border)
+      (dolist (row rows)
+        (cl-loop for size in widths for index from 0 do
+                 (when (> index 0) (openui-render--insert separator 'openui-border))
+                 (funcall cell row index size))
+        (insert "\n")))))
+
+(defun openui-render--table-sorted (rows cell)
+  "Return ROWS in display order, obtaining sort values through CELL."
+  (let ((column (car openui-render--local)) (descending (cdr openui-render--local)))
+    (if (integerp column)
+        (sort (copy-sequence rows)
+              (lambda (a b)
+                (when descending (cl-rotatef a b))
+                (openui-render--table-less-p (funcall cell a column) (funcall cell b column))))
+      rows)))
+
+(defun openui-render--table-action (id column row)
+  "Dispatch the action in table ID at COLUMN and ROW."
+  (when-let* ((match (openui-runtime-find openui-view--runtime id))
+              (element (car match))
+              (columns (gethash "columns" (openui-render--props element)))
+              (props (openui-render--props (seq-elt columns column)))
+              (value (gethash "data" props))
+              (action (if (vectorp value) (and (< row (length value)) (aref value row)) value)))
+    (openui-runtime-dispatch openui-view--runtime action (cdr match))))
+
+(defun openui-render--table ()
+  "Render a sortable column-oriented table."
+  (let* ((columns (vconcat (delq nil (mapcar #'openui-render--props
+                                             (openui-render--prop "columns")))))
+         (headers (mapcar (lambda (props) (openui-render--one-line (gethash "label" props))) columns))
+         (values (vconcat (mapcar (lambda (props)
+                                    (let ((data (gethash "data" props)))
+                                      (if (vectorp data) data (vector data))))
+                                  columns)))
+         (count (apply #'max 0 (mapcar #'length values)))
+         (rows (and (> count 0) (number-sequence 0 (1- count))))
+         (cell (lambda (row column)
+                 (when-let ((column (and (< column (length values)) (aref values column))))
+                   (when (< row (length column)) (aref column row)))))
+         (display (lambda (value)
+                    (cond ((or (openui-action-p value)
+                               (stringp (openui--get value "type")))
+                           (or (openui--get value "label") "[Run]"))
+                          ((openui-element-p value) (openui-element-type value))
+                          (t (openui-render--one-line value))))))
+    (openui-render--table-grid
+     headers (openui-render--table-sorted rows cell)
+     (lambda (row index size)
+       (let* ((value (funcall cell row index))
+              (type (openui--get (aref columns index) "type"))
+              (label (funcall display value))
+              (pad (openui-render--table-pad label size (equal type "number"))))
+         (if (and (or (openui-action-p value) (stringp (openui--get value "type")))
+                  (openui-program-final (openui-frame-program openui-render--frame)))
+             (progn
+               (openui-render-button label (list #'openui-render--table-action
+                                                 openui-render--id index row))
+               (insert (substring pad (length label))))
+           (insert pad))))
+     (lambda (row index) (string-width (funcall display (funcall cell row index)))))))
+
+(defun openui-render--write-cell (id row column kind value)
+  "Write VALUE of KIND in COLUMN of ROW in editable table ID."
+  (when-let* ((match (openui-runtime-find openui-view--runtime id #'openui-element-field))
+              (field (openui-element-field (car match)))
+              (data (openui-runtime-read-field openui-view--runtime field (cdr match)))
+              (index (cl-position row data :key (lambda (item) (openui--get item "id")) :test #'equal))
+              (value (if (equal kind "number") (openui--parse-number value) value)))
+    (when (or (not (numberp value)) (< (abs value) 1.0e+INF))
+      (let* ((copy (copy-sequence data)) (item (copy-hash-table (aref data index)))
+             (values (vconcat (gethash "values" item)))
+             (values (if (> (length values) column) values
+                       (vconcat values (make-vector (- (1+ column) (length values)) "")))))
+        (aset values column value)
+        (puthash "values" values item)
+        (aset copy index item)
+        (openui-runtime-write-field openui-view--runtime field copy (cdr match))))))
+
+(defun openui-render--choose-cell (id row index help choices)
+  "Choose a value for editable table ID at ROW and INDEX.
+Present HELP as the prompt and offer labelled CHOICES."
+  (when-let ((choice (and choices (assoc (completing-read (concat help " ") choices nil t) choices))))
+    (openui-render--write-cell id row index "select" (cdr choice))))
+
+(defun openui-render--editable-table ()
+  "Render a sortable editable table with labelled cells."
+  (let* ((columns (openui-render--prop "columns"))
+         (rows (append (openui-render--read-field) nil))
+         (headers (mapcar (lambda (col) (openui-render--one-line (gethash "header" col))) columns))
+         (cell (lambda (row index)
+                 (let ((values (openui--get row "values")))
+                   (when (< index (length values)) (aref values index)))))
+         (choices (mapcar (lambda (col)
+                            (mapcar (lambda (option)
+                                      (cons (gethash "label" option) (gethash "value" option)))
+                                    (gethash "options" col)))
+                          columns))
+         (display (lambda (row index)
+                    (let ((value (funcall cell row index)))
+                      (openui-render--one-line (or (car (rassoc value (nth index choices))) value))))))
+    (openui-render--table-grid
+     headers (openui-render--table-sorted rows cell)
+     (lambda (row index size)
+       (let* ((key (gethash "id" row)) (kind (gethash "type" (aref columns index)))
+              (value (funcall display row index))
+              (help (format "%s, row %s, %s" (openui-render--field-label) key (nth index headers))))
+         (if (equal kind "select")
+             (progn
+               (openui-render-button (format "[%s]" value)
+                                     (list #'openui-render--choose-cell openui-render--id
+                                           key index help (nth index choices))
+                                     help)
+               (insert (make-string (max 0 (- size 2 (string-width value))) ?\s)))
+           (openui-render--editable (cons key index) value
+                                    (list #'openui-render--write-cell openui-render--id key index kind)
+                                    help nil (max 1 (- size 2))))))
+     (lambda (row index) (+ 2 (string-width (funcall display row index)))))))
+
+(defun openui-render--entities ()
+  "Draw the aligned left and right entries of an entity list."
+  (let* ((header (openui-render--prop "header"))
+         (footer (openui-render--prop "footer"))
+         (rows (delq nil (append (list header) (openui-render--prop "rows") (list footer))))
+         (width (apply #'max 0 (mapcar (lambda (row)
+                                        (string-width (openui-render--one-line (openui--get row "left"))))
+                                      rows))))
+    (dolist (row rows)
+      (openui-render-line (concat (openui-render--table-pad
+                                   (openui-render--one-line (openui--get row "left")) width)
+                                  "   " (openui-render--one-line (openui--get row "right")))
+                          (and (or (eq row header) (eq row footer)) 'openui-heading)))))
+
+(provide 'openui-render-table)
+;;; openui-render-table.el ends here

@@ -295,5 +295,152 @@
     (should (openui-validate-field "📝" (openui-object "maxLength" 1)))
     (should-not (openui-validate-field "https://[::1]:8080/a" (openui-object "url" t)))))
 
+(defmacro openui-test--validation (name key option invalid valid)
+  "Define a form submission test named NAME for KEY and OPTION.
+Submit INVALID, then correct the value to VALID."
+  `(ert-deftest ,name ()
+     (let* (events
+            (runtime (openui-runtime-create
+                      nil :on-event (lambda (event) (push event events)))))
+       (unwind-protect
+           (progn
+             (openui-runtime-load
+              runtime (format (concat "root = Form(\"form\", Buttons([submit]), [field])\n"
+                                       "field = Input(\"field\", null, null, {%s: %s})\n"
+                                       "submit = Button(\"Submit\", @ToAssistant(\"sent\"))")
+                               ,key (json-serialize ,option)))
+             (openui-runtime-write runtime "field" ,invalid)
+             (should-not (openui-runtime-click runtime "submit"))
+             (should (gethash "field" (gethash "form" (openui-runtime-field-errors runtime))))
+             (should-not events)
+             (openui-runtime-write runtime "field" ,valid)
+             (should-not (gethash "field" (gethash "form" (openui-runtime-field-errors runtime))))
+             (should (openui-runtime-click runtime "submit"))
+             (should (= (length events) 1)))
+         (openui-runtime-close runtime)))))
+
+(openui-test--validation openui-validation-required "required" t "" "ok")
+(openui-test--validation openui-validation-email "email" t "invalid@site" "a@site.test")
+(openui-test--validation openui-validation-url "url" t "site.test" "https://site.test/path")
+(openui-test--validation openui-validation-numeric "numeric" t "many" "1.25")
+(openui-test--validation openui-validation-min "min" 3 "2" "3")
+(openui-test--validation openui-validation-max "max" 3 "4" "3")
+(openui-test--validation openui-validation-min-length "minLength" 2 "a" "ab")
+(openui-test--validation openui-validation-max-length "maxLength" 2 "abc" "ab")
+(openui-test--validation openui-validation-pattern "pattern" "^[A-Z]\\d{2}$" "a25" "A25")
+
+(defmacro openui-test--parser-code (name code source &optional statement path)
+  "Define a test NAME for CODE in SOURCE at optional STATEMENT and PATH."
+  `(ert-deftest ,name ()
+     (let* ((program (openui-parse ,source))
+            (diagnostic (seq-find (lambda (item) (equal (gethash "code" item) ,code))
+                                  (openui-program-errors program))))
+       (should diagnostic)
+       (should (equal (gethash "source" diagnostic) "parser"))
+       (should (equal (gethash "statementId" diagnostic) ,statement))
+       (should (equal (gethash "path" diagnostic) ,path))
+       (should (stringp (gethash "message" diagnostic))))))
+
+(openui-test--parser-code openui-parser-unknown-component "unknown-component"
+                         "root = Stack([Missing()])" "root")
+(openui-test--parser-code openui-parser-missing-required "missing-required"
+                         "root = Stack([TextContent()])" "root" "/text")
+(openui-test--parser-code openui-parser-null-required "null-required"
+                         "root = Stack([TextContent(null)])" "root" "/text")
+(openui-test--parser-code openui-parser-type-mismatch "type-mismatch"
+                         "root = Stack([TextContent(123)])" "root" "/text")
+(openui-test--parser-code openui-parser-excess-args "excess-args"
+                         "root = Stack([TextContent(\"text\", null, \"extra\")])" "root")
+(openui-test--parser-code openui-parser-inline-reserved "inline-reserved"
+                         "root = Stack([Query(\"tool\", {}, [])])" "root")
+(openui-test--parser-code openui-parser-unknown-function "unknown-function"
+                         "root = Stack([@Missing()])" "root")
+(openui-test--parser-code openui-parser-query-cycle "query-cycle"
+                         "root = Stack([])\na = Query(\"a\", {b:b}, {})\nb = Query(\"b\", {a:a}, {})" "a")
+(openui-test--parser-code openui-parser-no-root "no-root" "value = 10")
+(openui-test--parser-code openui-parser-parse-failed "parse-failed" "???")
+
+(ert-deftest openui-parser-parse-exception ()
+  (cl-letf (((symbol-function 'openui--scan-source)
+             (lambda (&rest _) (error "Injected parser failure"))))
+    (let* ((program (openui-parse "root = Stack([])"))
+           (error (car (openui-program-errors program))))
+      (should (openui-program-final program))
+      (should-not (openui-program-entry program))
+      (should (equal (gethash "source" error) "parser"))
+      (should (equal (gethash "code" error) "parse-exception"))
+      (should (string-match-p "Injected parser failure" (gethash "message" error))))))
+
+(ert-deftest openui-runtime-tool-error-and-retry ()
+  (dolist (kind '(query mutation))
+    (let* (requests
+           (runtime (openui-runtime-create
+                     nil :provider (lambda (_name _args resolve reject)
+                                     (push (cons resolve reject) requests) nil)))
+           (tool (lambda () (gethash "work" (openui-frame-tools (openui-runtime-frame runtime)))))
+           (status (lambda () (gethash "status" (funcall tool)))))
+      (unwind-protect
+          (progn
+            (openui-runtime-load
+             runtime (concat "root = Button(\"Run\", @Run(work))\nwork = "
+                             (if (eq kind 'query)
+                                 "Query(\"fetch\", {}, {label: \"default\"})"
+                               "Mutation(\"save\", {})")))
+            (when (eq kind 'mutation)
+              (should (equal (funcall status) "idle"))
+              (should (openui-runtime-click runtime "root")))
+            (should (equal (funcall status) "loading"))
+            (should-not (openui-runtime-retry runtime "work"))
+            (if (eq kind 'query)
+                (progn
+                  (should (eq (gethash "__openui_loading" (funcall tool)) t))
+                  (should (equal (gethash "label" (gethash "data" (funcall tool))) "default")))
+              (should (eq (gethash "data" (funcall tool)) :null)))
+            (funcall (cdar requests) "Offline")
+            (should (equal (funcall status) "error"))
+            (let ((diagnostic (car (openui-frame-errors (openui-runtime-frame runtime)))))
+              (should (equal (gethash "code" diagnostic) "tool-error"))
+              (should (equal (gethash "source" diagnostic) (symbol-name kind))))
+            (should (openui-runtime-retry runtime "work"))
+            (should (= (length requests) 2))
+            (should (equal (funcall status) "loading"))
+            (should-not (openui-frame-errors (openui-runtime-frame runtime)))
+            (funcall (caar requests) (openui-object "label" "done"))
+            (should (equal (funcall status) "success"))
+            (should (equal (gethash "label" (gethash "data" (funcall tool))) "done"))
+            (should-not (openui-runtime-retry runtime "work")))
+        (openui-runtime-close runtime)))))
+
+(ert-deftest openui-runtime-action-set-reset-run-url-and-custom ()
+  (let* ((library (openui-conformance-library))
+         (spec (openui-library-spec library))
+         (runtime-library
+          (let* ((spec (copy-hash-table spec))
+                 (schema (copy-hash-table (gethash "schema" spec)))
+                 (actions (copy-hash-table (gethash "actions" schema))))
+            (puthash "Trace" (openui-object "params" (openui-object "properties"
+                                                                     (openui-object "mark" (openui-object "type" "string"))))
+                     actions)
+            (puthash "actions" actions schema)
+            (puthash "schema" schema spec)
+            (openui-library-from-spec spec)))
+         events calls
+         (runtime (openui-runtime-create
+                   runtime-library :on-event (lambda (event) (push event events))
+                   :tools (openui-object "save" (lambda (args) (push args calls) t)))))
+    (unwind-protect
+        (progn
+          (openui-runtime-load
+           runtime (concat "$state = \"default\"\nwork = Mutation(\"save\", {value: $state})\n"
+                           "root = Button(\"Run\", Action([@Set($state, \"changed\"), @Run(work), "
+                           "@OpenUrl(\"https://example.org\"), @Reset($state), @Trace($state)]))"))
+          (should (openui-runtime-click runtime "root"))
+          (should (equal (gethash "value" (car calls)) "changed"))
+          (should (equal (gethash "$state" (openui-runtime-state runtime)) "default"))
+          (should (equal (mapcar (lambda (event) (gethash "type" event)) events) '("Trace" "open_url")))
+          (should (equal (gethash "mark" (gethash "params" (car events))) "default"))
+          (should (equal (gethash "url" (gethash "params" (cadr events))) "https://example.org")))
+      (openui-runtime-close runtime))))
+
 (provide 'openui-test)
 ;;; openui-test.el ends here

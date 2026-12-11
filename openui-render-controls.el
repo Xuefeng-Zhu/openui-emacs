@@ -1,0 +1,241 @@
+;;; openui-render-controls.el --- Native OpenUI controls -*- lexical-binding: t; -*-
+
+;;; Commentary:
+;; Editable chrome uses widget.el and choices use text buttons.  Every
+;; interaction resolves its current field or action through the runtime.
+
+;;; Code:
+
+(require 'openui-render-core)
+
+(defvar-local openui-view--pending-fields nil)
+
+(declare-function openui-render--write-cell "openui-render-table" (id row column kind value))
+(declare-function openui-view-activate "openui-render" (&optional position))
+(declare-function openui-view-next-control "openui-render" ())
+(declare-function openui-view-previous-control "openui-render" ())
+
+(defvar openui-view-field-map
+  (let ((map (make-sparse-keymap)))
+    (set-keymap-parent map widget-field-keymap)
+    (define-key map (kbd "TAB") #'openui-view-next-control)
+    (define-key map (kbd "<backtab>") #'openui-view-previous-control)
+    (define-key map (kbd "S-<tab>") #'openui-view-previous-control)
+    (define-key map (kbd "RET") #'openui-view-activate)
+    (define-key map (kbd "<return>") #'openui-view-activate)
+    (define-key map (kbd "C-j") #'newline)
+    ;; These keys have navigation bindings in special-mode-map.
+    (dolist (key '("q" "g" "h" "n" "p" "d" "?" "SPC" "DEL"))
+      (define-key map (kbd key)
+                  (if (equal key "DEL") #'backward-delete-char-untabify #'self-insert-command)))
+    map)
+  "Keymap for text entry in an OpenUI view.")
+
+(defun openui-render--field-label ()
+  "Return a usable label for the current field."
+  (or openui-render--label (openui-render--prop "label") (openui-render--prop "placeholder")
+      (openui-render--prop "name") (openui-element-type openui-render--element)))
+
+(defun openui-render--read-field ()
+  "Read the current component's value from the runtime."
+  (when-let ((field (openui-element-field openui-render--element)))
+    (openui-runtime-read-field openui-render--runtime field openui-render--form)))
+
+(defun openui-render--field-error (runtime field form)
+  "Return the RUNTIME validation message for FIELD in FORM."
+  (openui--get (gethash (or form :null) (openui-runtime-field-errors runtime))
+               (openui-field-name field)))
+
+(defun openui-render--write (id value)
+  "Write VALUE to the rendered field at occurrence ID."
+  (openui-runtime-write openui-view--runtime id value))
+
+(defun openui-render--notify (widget &rest _)
+  "Queue WIDGET for publication once the buffer edit command ends."
+  (cl-pushnew widget openui-view--pending-fields :test #'eq))
+
+(defun openui-render--widget-text (widget)
+  "Return the current text of WIDGET."
+  (widget-field-value-get widget (not (widget-get widget :openui-table-cell))))
+
+(defun openui-render--flush-fields ()
+  "Publish edited widgets through their field or cell callbacks."
+  (let ((pending (prog1 (nreverse openui-view--pending-fields)
+                   (setq openui-view--pending-fields nil))))
+    ;; Read edits before publishing, since a write can replace another widget.
+    (dolist (edit (cl-loop for widget in pending
+                          when (and (overlayp (widget-get widget :field-overlay))
+                                    (overlay-buffer (widget-get widget :field-overlay)))
+                          collect (append (widget-get widget :openui-target)
+                                          (list (openui-render--widget-text widget)))))
+      (apply #'funcall edit))))
+
+(defun openui-render--editable (key value target help &optional secret width)
+  "Plan an editable widget at KEY for VALUE, invoking TARGET after edits.
+HELP describes the widget.  SECRET masks characters.  WIDTH is its minimum
+display width when used in an aligned column."
+  (openui-render--save-text)
+  (push (make-openui-render--part
+         :key (cons openui-render--id (list 'field key))
+         :kind 'field
+         :value (list :value (openui-render--text value) :target target :help help
+                      :prefix openui-render--prefix :secret secret :width width))
+        openui-render--slots))
+
+(defun openui-render--mount-field (options)
+  "Mount a widget for OPTIONS at point and return it."
+  (let* ((prefix (plist-get options :prefix))
+         (widget-field-add-space t)
+         (help (plist-get options :help))
+         (start (point))
+         widget)
+    (insert "[")
+    (setq widget (widget-create 'editable-field :format "%v" :keymap openui-view-field-map
+                                :value (plist-get options :value)
+                                :size (or (plist-get options :width) 1)
+                                :secret (and (plist-get options :secret) ?*)
+                                :help-echo help :notify #'openui-render--notify
+                                :value-face 'openui-field
+                                :openui-target (plist-get options :target)
+                                :openui-table-cell (plist-get options :width)))
+    (insert "]")
+    (add-text-properties start (point)
+                         (list 'line-prefix prefix 'wrap-prefix prefix 'help-echo help))
+    (add-text-properties start (1+ start) '(read-only t rear-nonsticky t))
+    (add-text-properties (1- (point)) (point) '(read-only t rear-nonsticky t))
+    widget))
+
+(defun openui-render--text-field ()
+  "Render an input, text area, or date entry."
+  (let* ((label (openui-render--field-label))
+         (date (equal (openui-element-type openui-render--element) "DatePicker"))
+         (range (and date (equal (openui-render--prop "mode") "range")))
+         (value (openui-render--read-field))
+         (help (cond (range (format "%s (YYYY-MM-DD / YYYY-MM-DD)" label))
+                     (date (format "%s (YYYY-MM-DD)" label))
+                     (t label))))
+    (openui-render--insert (concat help " ") 'openui-heading)
+    (openui-render--editable 'value
+                             (if (hash-table-p value)
+                                 (mapconcat (lambda (key) (openui-render--text (gethash key value)))
+                                            '("from" "to") " / ")
+                               value)
+                             (list (if range #'openui-render--write-date-range #'openui-render--write)
+                                   openui-render--id)
+                             help (equal (openui-render--prop "type") "password"))
+    (openui-render--end-line)))
+
+(defun openui-render--write-date-range (id value)
+  "Write a date range entered as VALUE for field ID."
+  (let ((dates (split-string value "[[:space:]]*/[[:space:]]*")))
+    (openui-render--write id
+                          (if (string-blank-p value) :null
+                            (openui-object "from" (car dates) "to" (or (cadr dates) ""))))))
+
+(defun openui-render--choose (id title choices)
+  "Read a choice for field ID with TITLE from label-value pairs CHOICES."
+  (when choices
+    (let ((label (completing-read (concat title " ") choices nil t)))
+      (when-let ((entry (assoc label choices)))
+        (openui-render--write id (cdr entry))))))
+
+(defun openui-render--select ()
+  "Render a select with a completion button."
+  (let* ((value (openui-render--read-field))
+         (label (openui-render--field-label))
+         (choices (mapcar (lambda (item)
+                            (let* ((props (openui-render--props item))
+                                   (value (openui--get props "value")))
+                              (cons (or (openui--get props "label") value) value)))
+                          (seq-filter #'openui-element-p (openui-render--prop "items"))))
+         (current (or (car (rassoc value choices)) (openui-render--prop "placeholder") "Choose")))
+    (openui-render--insert (concat label " ") 'openui-heading)
+    (openui-render-button (format "[%s]" current)
+                          (list #'openui-render--choose openui-render--id label choices) label)
+    (openui-render--end-line)))
+
+(defun openui-render--change-selection (id key multiple object)
+  "Change option KEY at ID, allowing MULTIPLE values or an OBJECT of booleans."
+  (when-let ((found (openui-runtime-find openui-view--runtime id #'openui-element-field)))
+    (let* ((field (openui-element-field (car found)))
+           (value (openui-runtime-read-field openui-view--runtime field (cdr found)))
+           (items (cond ((vectorp value) (append value nil))
+                        ((memq value '(nil :null)) nil)
+                        (t (list value)))))
+      (openui-runtime-write-field
+       openui-view--runtime field
+       (cond
+        (object (let ((copy (if (hash-table-p value) (copy-hash-table value) (openui-object))))
+                  (puthash key (openui--boolean (not (eq (gethash key copy) t))) copy)
+                  copy))
+        (multiple (vconcat (if (member key items) (remove key items) (append items (list key)))))
+        (t key))
+       (cdr found)))))
+
+(defun openui-render--choices ()
+  "Render checkbox, switch, radio, chip, or card choices."
+  (let* ((type (openui-element-type openui-render--element))
+         (object (member type '("CheckBoxGroup" "SwitchGroup")))
+         (multiple (or object (equal (openui-render--prop "type") "multiple")))
+         (current (openui-render--read-field)))
+    (openui-render-line (openui-render--field-label) 'openui-heading)
+    (seq-doseq (item (openui-render--prop "items"))
+      (when-let ((props (openui-render--props item)))
+        (let* ((key (gethash (if object "name" "value") props))
+               (title (or (gethash "label" props) (gethash "title" props) key))
+               (detail (or (gethash "description" props) (gethash "subtitle" props)))
+               (selected (cond (object (eq (openui--get current key) t))
+                               ((vectorp current) (seq-contains-p current key))
+                               (t (equal key current))))
+               (mark (if multiple (if selected "[x]" "[ ]") (if selected "(*)" "( )")))
+               (label (format "%s %s" mark title)))
+          (if (eq (gethash "disabled" props) t)
+              (openui-render--insert (concat label " (disabled)") 'openui-muted)
+            (openui-render-button label (list #'openui-render--change-selection
+                                              openui-render--id key multiple object)
+                                  (or detail title) (and selected 'openui-selected)))
+          (openui-render--end-line)
+          (when detail (openui-render-line detail 'openui-muted))
+          (openui-render-child (gethash "topContent" props)))))))
+
+(defun openui-render--slide (id index min max increment)
+  "Adjust slider ID at INDEX by INCREMENT, bounded by MIN and MAX."
+  (when-let ((found (openui-runtime-find openui-view--runtime id #'openui-element-field)))
+    (let* ((current (openui-runtime-read-field openui-view--runtime
+                                               (openui-element-field (car found)) (cdr found)))
+           (values (if (and (vectorp current) (> (length current) index))
+                       (copy-sequence current) (vector min))))
+      (aset values index (min max (max min (+ (aref values index) increment))))
+      (openui-render--write id values))))
+
+(defun openui-render--slider ()
+  "Render a slider with labelled decrease and increase buttons."
+  (let* ((min (openui-render--prop "min"))
+         (max (openui-render--prop "max"))
+         (step (openui-render--prop "step" 1))
+         (value (openui-render--read-field))
+         (values (if (and (vectorp value) (> (length value) 0)) value (vector min)))
+         (label (openui-render--field-label)))
+    (openui-render-line (format "%s (%s to %s)" label min max) 'openui-heading)
+    (cl-loop for number across values for index from 0 do
+             (openui-render-button "[-]" (list #'openui-render--slide openui-render--id index min max (- step))
+                                   (format "Decrease %s (%d)" label (1+ index)))
+             (insert (format " %s " (openui-render--text number)))
+             (openui-render-button "[+]" (list #'openui-render--slide openui-render--id index min max step)
+                                   (format "Increase %s (%d)" label (1+ index)))
+             (openui-render--end-line))))
+
+(defun openui-render--input ()
+  "Render the current field and its inline validation error."
+  (pcase (openui-element-type openui-render--element)
+    ("Select" (openui-render--select))
+    ("Slider" (openui-render--slider))
+    ((or "Input" "TextArea" "DatePicker") (openui-render--text-field))
+    (_ (openui-render--choices)))
+  (openui-render-line
+   (when-let ((field (openui-element-field openui-render--element)))
+     (openui-render--field-error openui-render--runtime field openui-render--form))
+   'openui-error))
+
+(provide 'openui-render-controls)
+;;; openui-render-controls.el ends here

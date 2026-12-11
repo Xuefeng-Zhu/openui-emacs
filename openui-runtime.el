@@ -19,7 +19,7 @@
   library program source frame state defaults initialized written
   forms field-errors functions provider tools work enabled
   on-event on-errors last-errors interaction-errors render-error last-view
-  schedule collate listeners epoch updating dirty closed)
+  schedule collate listeners event-listeners epoch updating dirty closed)
 
 (cl-defstruct openui--work
   "Lifecycle of a single query or mutation."
@@ -63,15 +63,29 @@ COLLATE compares two strings, returning a negative, zero, or positive number."
      :on-event on-event :on-errors on-errors :last-errors [] :schedule schedule :collate collate
      :epoch 0)))
 
+(defun openui--subscribe (runtime listener event)
+  "Register LISTENER on RUNTIME for frames, or host events if EVENT is non-nil."
+  (let ((subscription (list listener)))
+    (if event
+        (push subscription (openui-runtime-event-listeners runtime))
+      (push subscription (openui-runtime-listeners runtime)))
+    (lambda ()
+      (setcar subscription nil)
+      (if event
+          (setf (openui-runtime-event-listeners runtime)
+                (delq subscription (openui-runtime-event-listeners runtime)))
+        (setf (openui-runtime-listeners runtime)
+              (delq subscription (openui-runtime-listeners runtime)))))))
+
 (defun openui-runtime-subscribe (runtime listener)
   "Register LISTENER for new frames from RUNTIME.
 Return a function that removes the subscription."
-  (let ((subscription (list listener)))
-    (push subscription (openui-runtime-listeners runtime))
-    (lambda ()
-      (setcar subscription nil)
-      (setf (openui-runtime-listeners runtime)
-            (delq subscription (openui-runtime-listeners runtime))))))
+  (openui--subscribe runtime listener nil))
+
+(defun openui-runtime-subscribe-events (runtime listener)
+  "Register LISTENER for host events from RUNTIME.
+Return a function that removes the subscription."
+  (openui--subscribe runtime listener t))
 
 (defun openui--publish-errors (runtime errors)
   "Notify RUNTIME of changed ERRORS."
@@ -270,7 +284,9 @@ SOURCE may be program text or an OpenUI program from a streaming parser."
 
 (defun openui-runtime-close (runtime)
   "Close RUNTIME and invalidate pending callbacks and timers."
-  (setf (openui-runtime-closed runtime) t (openui-runtime-listeners runtime) nil)
+  (setf (openui-runtime-closed runtime) t
+        (openui-runtime-listeners runtime) nil
+        (openui-runtime-event-listeners runtime) nil)
   (cl-incf (openui-runtime-epoch runtime))
   (maphash (lambda (_name work) (openui--cancel-work work)) (openui-runtime-work runtime)))
 
@@ -591,7 +607,9 @@ Return a pair of the matching element and its enclosing form."
 
 (defun openui--emit (runtime type message params form)
   "Send an event of TYPE with MESSAGE, PARAMS, and FORM through RUNTIME."
-  (when-let ((handler (openui-runtime-on-event runtime)))
+  (let ((handler (openui-runtime-on-event runtime))
+        (listeners (openui-runtime-event-listeners runtime)))
+    (when (or handler listeners)
     (let* ((saved (gethash (or form :null) (openui-runtime-forms runtime)))
            (fields (if saved (copy-hash-table saved) (openui-object)))
            (event (openui-object "type" type "humanFriendlyMessage" message "params" params)))
@@ -606,12 +624,14 @@ Return a pair of the matching element and its enclosing form."
         (let ((state (copy-hash-table (openui-runtime-state runtime))))
           (maphash (lambda (key field) (puthash key field state)) fields)
           (puthash "formState" state event)))
-      (condition-case err
-          (funcall handler event)
-        (error
-         (push (openui--diagnostic "runtime" "runtime-error" (error-message-string err))
-               (openui-runtime-interaction-errors runtime))
-         (openui--runtime-update runtime))))))
+      (dolist (callback (cons handler (mapcar #'car (reverse listeners))))
+        (when callback
+          (condition-case err
+              (funcall callback event)
+            (error
+             (push (openui--diagnostic "runtime" "runtime-error" (error-message-string err))
+                   (openui-runtime-interaction-errors runtime))
+             (openui--runtime-update runtime)))))))))
 
 (defun openui--dispatch-object (runtime action form)
   "Dispatch the legacy action object ACTION from FORM using RUNTIME."

@@ -4,7 +4,7 @@ SOURCES = $(wildcard openui*.el)
 
 .PHONY: test conformance compile checkdoc example clean
 test:
-	$(BATCH) -l tests/openui-test.el -f ert-run-tests-batch-and-exit
+	$(BATCH) -l tests/openui-test.el -l tests/openui-render-test.el -f ert-run-tests-batch-and-exit
 	$(MAKE) conformance
 
 conformance:
@@ -14,7 +14,7 @@ compile:
 	$(BATCH) --eval '(setq byte-compile-error-on-warn t)' -f batch-byte-compile $(SOURCES)
 
 checkdoc:
-	$(BATCH) -l tests/openui-checkdoc.el -- $(SOURCES) $(wildcard tests/*.el) examples/stream.el
+	$(BATCH) -l tests/openui-checkdoc.el -- $(SOURCES) $(wildcard tests/*.el) $(wildcard examples/*.el)
 
 example:
 	$(BATCH) -l examples/stream.el
