@@ -1072,5 +1072,242 @@ tbl = Table([Col(\"Title\", tickets.rows.title), Col(\"Priority\", tickets.rows.
       (kill-buffer buffer)
       (openui-runtime-close runtime))))
 
+(defconst openui-render-test--docs-signup
+  "root = Stack([title, form])
+title = TextContent(\"Sign up\", \"large-heavy\")
+form = Form(\"signup\", actions, [nameField, emailField])
+nameField = FormControl(\"Name\", Input(\"name\", \"Your name\", \"text\", {required: true}))
+emailField = FormControl(\"Email\", Input(\"email\", \"you@example.com\", \"email\", {required: true, email: true}))
+actions = Buttons([submitBtn, cancelBtn], \"row\")
+submitBtn = Button(\"Submit\", @ToAssistant(\"Sign me up\"), \"primary\")
+cancelBtn = Button(\"Cancel\", @ToAssistant(\"Cancel sign up\"), \"secondary\")"
+  "Sign-up form from the OpenUI syntax documentation.")
+
+(defconst openui-render-test--docs-usage
+  "root = Stack([header, filter, summary, chart])
+header = CardHeader(\"Usage\")
+$days = \"7\"
+filter = FormControl(\"Date range\", Select(\"days\", [SelectItem(\"7\", \"7 days\"), SelectItem(\"30\", \"30 days\")], null, null, $days))
+usage = Query(\"get_usage\", {days: $days}, {rows: []})
+summary = TextContent(\"Showing last \" + $days + \" days, \" + @Sum(usage.rows.events) + \" events\")
+chart = LineChart(usage.rows.day, [Series(\"Events\", usage.rows.events)])"
+  "Usage dashboard from the OpenUI reactive-state documentation.")
+
+(defconst openui-render-test--docs-order
+  "root = Stack([card])
+card = Card([CardHeader(\"Order ORD-1042\", \"3 items, $120\"), status, buttons])
+approveOrder = Mutation(\"approve_order\", {orderId: \"ORD-1042\"})
+status = approveOrder.status == \"success\" ? Callout(\"success\", \"Approved\", \"The order is approved.\") : null
+buttons = Buttons([approveBtn, copyBtn])
+approveBtn = Button(\"Approve\", Action([@Run(approveOrder), @ToAssistant(\"I approved order ORD-1042\")]), \"primary\")
+copyBtn = Button(\"Copy ID\", @CopyToClipboard(\"ORD-1042\"), \"secondary\")"
+  "Order card from the OpenUI actions documentation.")
+
+(defconst openui-render-test--docs-sales
+  "root = Stack([header, tbl, summary])
+header = CardHeader(\"Q3 sales\")
+regions = [\"North\", \"South\", \"West\"]
+sales = [42, 75, 120]
+targets = [120, 100, 100]
+tbl = Table([Col(\"Region\", regions), Col(\"Sales\", sales, \"number\"), Col(\"Target\", targets, \"number\")])
+summary = TextContent(\"North reached \" + @Percent(42, 120) + \" of its target. The team reached \" + @Percent(@Sum(sales), @Sum(targets)) + \".\")"
+  "Sales summary from the OpenUI functions documentation.")
+
+(defconst openui-render-test--docs-patch-base
+  "root = Stack([header, tbl])
+header = CardHeader(\"Tickets\")
+tickets = Query(\"list_tickets\", {}, {rows: []})
+tbl = Table([Col(\"Title\", tickets.rows.title), Col(\"Status\", tickets.rows.status)])"
+  "Ticket list from the OpenUI incremental-editing documentation.")
+
+(defconst openui-render-test--docs-chart-patch
+  "root = Stack([header, chart, tbl])
+chart = PieChart([\"Open\", \"Closed\"], [@Count(@Filter(tickets.rows, \"status\", \"==\", \"open\")), @Count(@Filter(tickets.rows, \"status\", \"==\", \"closed\"))], \"donut\")"
+  "Ticket chart patch from the OpenUI incremental-editing documentation.")
+
+(defmacro openui-render-test--docs-view (runtime &rest body)
+  "Mount RUNTIME in a native buffer while running BODY."
+  (declare (indent 1))
+  `(let* ((runtime ,runtime)
+          (buffer (openui-view-mount runtime)))
+     (unwind-protect
+         (with-current-buffer buffer ,@body)
+       (kill-buffer buffer)
+       (openui-runtime-close runtime))))
+
+(defun openui-render-test--press-live (label)
+  "Assert LABEL belongs to a live native button and activate it."
+  (let* ((case-fold-search nil)
+         (position (openui-render-test--search label)))
+    (should (button-at position))
+    (openui-view-activate position)))
+
+(ert-deftest openui-view-docs-signup-streams-and-submits ()
+  (let* (events
+         (runtime (openui-runtime-create nil :on-event (lambda (event) (push event events))))
+         (parser (openui-parser-create)))
+    (openui-render-test--docs-view runtime
+      (dolist (line (split-string openui-render-test--docs-signup "\n"))
+        (openui-runtime-load runtime (openui-parser-push parser (concat line "\n")))
+        (should-not openui-view--diagnostics))
+      (openui-render-test--search "Sign up")
+      (let ((submit (openui-render-test--search "[Submit]")))
+        (should-not (button-at submit)))
+      (openui-runtime-load runtime (openui-parser-finish parser))
+      (openui-render-test--press-live "[Submit]")
+      (openui-render-test--search "This field is required")
+      (should-not events)
+      (goto-char (point-min))
+      (openui-view-next-control)
+      (openui-view-edit-field (point) "Ada")
+      (openui-view-next-control)
+      (openui-view-edit-field (point) "ada@example.com")
+      (openui-render-test--press-live "[Submit]")
+      (should (equal (gethash "humanFriendlyMessage" (car events)) "Sign me up"))
+      (should (equal (gethash "formName" (car events)) "signup"))
+      (should (openui-json-equal
+               (openui--get (gethash "formState" (car events)) "signup")
+               (openui-object "name" (openui-object "componentType" "input" "value" "Ada")
+                              "email" (openui-object "componentType" "input" "value" "ada@example.com"))))
+      (openui-render-test--press-live "[Cancel]")
+      (should (= (length events) 2))
+      (should (equal (gethash "humanFriendlyMessage" (car events)) "Cancel sign up")))))
+
+(ert-deftest openui-view-docs-usage-refetches-and-redraws ()
+  (let* (days
+         (tools (openui-object
+                 "get_usage"
+                 (lambda (args)
+                   (let ((range (gethash "days" args)))
+                     (push range days)
+                     (openui-object "rows" (vector (openui-object
+                                                     "day" "Monday"
+                                                     "events" (if (equal range "7") 10 33)))))))))
+    (openui-render-test--docs-view (openui-runtime-create nil :tools tools)
+      (openui-runtime-load runtime openui-render-test--docs-usage)
+      (should-not openui-view--diagnostics)
+      (openui-render-test--search "Usage")
+      (openui-render-test--search "Showing last 7 days, 10 events")
+      (openui-render-test--search "Monday 10")
+      (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "30 days")))
+        (openui-render-test--press-live "[7 days]"))
+      (should (equal days '("30" "7")))
+      (should (equal (gethash "$days" (openui-runtime-state runtime)) "30"))
+      (should (button-at (openui-render-test--search "[30 days]")))
+      (openui-render-test--search "Showing last 30 days, 33 events")
+      (openui-render-test--search "Monday 33"))))
+
+(ert-deftest openui-view-docs-tickets-cover-tool-lifecycle ()
+  (let* (requests events
+         (provider (lambda (name args resolve reject)
+                     (push (list name args resolve reject) requests) nil)))
+    (openui-render-test--docs-view (openui-runtime-create nil :provider provider
+                                                         :on-event (lambda (event) (push event events)))
+      (openui-runtime-load runtime openui-render-test--ticket-tracker)
+      (openui-render-test--search "Tickets")
+      (openui-render-test--search "tickets — Loading")
+      (should (button-at (openui-render-test--search "[Create]")))
+      (funcall (nth 3 (car requests)) "Tickets are offline")
+      (openui-render-test--search "Tickets are offline")
+      (openui-render-test--press-live "[Retry]")
+      (funcall (nth 2 (car requests)) (openui-object "rows" []))
+      (should-not (string-match-p "Loading\\|Retry" (buffer-string)))
+      (goto-char (point-min))
+      (openui-view-next-control)
+      (openui-view-edit-field (point) "Fix the lights")
+      (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "High")))
+        (openui-render-test--press-live "[Medium]"))
+      (openui-render-test--press-live "[Create]")
+      (openui-render-test--search "createResult — Loading")
+      (let ((args (nth 1 (car requests))))
+        (should (openui-json-equal args (openui-object "title" "Fix the lights" "priority" "high")))
+        (funcall (nth 3 (car requests)) "Write failed")
+        (openui-render-test--search "Could not create the ticket")
+        (openui-render-test--search "Write failed")
+        (should (equal (gethash "$title" (openui-runtime-state runtime)) "Fix the lights"))
+        (should (= (length requests) 3))
+        (openui-render-test--press-live "[Create]")
+        (funcall (nth 2 (car requests)) args)
+        (openui-render-test--search "tickets — Loading")
+        (funcall (nth 2 (car requests)) (openui-object "rows" (vector args))))
+      (should (equal (mapcar #'car (reverse requests))
+                     '("list_tickets" "list_tickets" "create_ticket" "create_ticket" "list_tickets")))
+      (should (equal (gethash "$title" (openui-runtime-state runtime)) ""))
+      (should (equal (gethash "$priority" (openui-runtime-state runtime)) "medium"))
+      (openui-render-test--search "Fix the lights")
+      (openui-render-test--search "high")
+      (should (button-at (openui-render-test--search "[Create]")))
+      (should-not openui-view--diagnostics)
+      (should-not events))))
+
+(ert-deftest openui-view-docs-order-actions-reach-the-host ()
+  (let* (request events
+         (provider (lambda (name args resolve reject)
+                     (setq request (list name args resolve reject)) nil)))
+    (openui-render-test--docs-view (openui-runtime-create
+                                    (openui-render-test--order-library) :provider provider
+                                    :on-event (lambda (event) (push event events)))
+      (openui-runtime-load runtime openui-render-test--docs-order)
+      (openui-render-test--search "Order ORD-1042")
+      (openui-render-test--press-live "[Copy ID]")
+      (should (equal (gethash "type" (car events)) "CopyToClipboard"))
+      (should (openui-json-equal (gethash "params" (car events))
+                                 (openui-object "text" "ORD-1042" "format" "plain")))
+      (openui-render-test--press-live "[Approve]")
+      (should (equal (car request) "approve_order"))
+      (should (openui-json-equal (nth 1 request) (openui-object "orderId" "ORD-1042")))
+      (funcall (nth 3 request) "Approval failed")
+      (should (= (length events) 1))
+      (openui-render-test--press-live "[Approve]")
+      (funcall (nth 2 request) (openui-object "ok" t))
+      (openui-render-test--search "The order is approved.")
+      (should (= (length events) 2))
+      (should (equal (gethash "type" (car events)) "continue_conversation"))
+      (should (equal (gethash "humanFriendlyMessage" (car events)) "I approved order ORD-1042")))))
+
+(ert-deftest openui-view-docs-sales-renders-percent-and-sort-controls ()
+  (let* ((library (openui-library-load (expand-file-name "spec/library.json" openui--package-directory)))
+         (number (openui-object "type" "number"))
+         (schema (openui-object
+                  "type" "object" "required" ["part"]
+                  "properties" (openui-object "part" number "total" (openui-object
+                                                                    "type" "number" "default" 100))))
+         (functions (openui-object
+                     "Percent" (lambda (args)
+                                 (format "%.1f%%" (* 100 (/ (float (gethash "part" args))
+                                                            (gethash "total" args))))))))
+    (puthash "Percent" (openui--signature schema nil (openui-object "type" "string") '("part" "total"))
+             (openui-library-functions library))
+    (openui-render-test--docs-view (openui-runtime-create library :functions functions)
+      (openui-runtime-load runtime openui-render-test--docs-sales)
+      (should-not openui-view--diagnostics)
+      (openui-render-test--search "Q3 sales")
+      (openui-render-test--search "North reached 35.0% of its target. The team reached 74.1%.")
+      (openui-render-test--press-live "Sales")
+      (openui-render-test--press-live "Sales")
+      (should (< (openui-render-test--search "West") (openui-render-test--search "South"))))))
+
+(ert-deftest openui-view-docs-patch-adds-chart-without-refetching ()
+  (let* ((reads 0)
+         (tools (openui-object "list_tickets"
+                               (lambda (_args)
+                                 (cl-incf reads)
+                                 (openui-object "rows" (vector
+                                                        (openui-object "title" "Lights" "status" "open")
+                                                        (openui-object "title" "Paint" "status" "closed")))))))
+    (openui-render-test--docs-view (openui-runtime-create nil :tools tools)
+      (openui-runtime-load runtime openui-render-test--docs-patch-base)
+      (should (button-at (openui-render-test--search "Title")))
+      (openui-runtime-apply-patch runtime openui-render-test--docs-chart-patch)
+      (should-not openui-view--diagnostics)
+      (should (= reads 1))
+      (openui-render-test--search "Tickets")
+      (let ((chart (openui-render-test--search "Open  ")))
+        (should (< chart (openui-render-test--search "Lights")))
+        (should (string-match-p "Open 1, Closed 1" (get-text-property chart 'openui-description))))
+      (openui-render-test--press-live "Title")
+      (openui-render-test--press-live "Title")
+      (should (< (openui-render-test--search "Paint") (openui-render-test--search "Lights"))))))
+
 (provide 'openui-render-test)
 ;;; openui-render-test.el ends here
