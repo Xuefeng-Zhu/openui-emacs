@@ -208,6 +208,14 @@ LIBRARY defaults to the bundled library.  Return NAME."
                             :display-state openui-render--display-state
                             :image-requests openui-render--image-requests)))
 
+(defun openui-view--diagnostic-text (diagnostic)
+  "Format DIAGNOSTIC for an OpenUI view."
+  (let ((statement (gethash "statementId" diagnostic))
+        (path (gethash "path" diagnostic)))
+    (format "%s%s%s — %s" (gethash "code" diagnostic)
+            (if statement (concat " in " statement) "") (or path "")
+            (gethash "message" diagnostic))))
+
 (defun openui-view--diagnostic-parts ()
   "Plan the visible diagnostics footer."
   (when openui-view--show-diagnostics
@@ -219,13 +227,7 @@ LIBRARY defaults to the bundled library.  Return NAME."
           (openui-render-line "Diagnostics" 'openui-heading)
           (unless errors (openui-render-line "No diagnostics" 'openui-muted))
           (dolist (diagnostic errors)
-            (let ((statement (gethash "statementId" diagnostic))
-                  (path (gethash "path" diagnostic)))
-              (openui-render-line
-               (format "%s%s%s — %s" (gethash "code" diagnostic)
-                       (if statement (concat " in " statement) "") (or path "")
-                       (gethash "message" diagnostic))
-               'openui-error)))
+            (openui-render-line (openui-view--diagnostic-text diagnostic) 'openui-error))
           (openui-render--save-text)))
       (nreverse openui-render--slots))))
 

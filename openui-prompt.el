@@ -217,8 +217,9 @@ patch against the current UI."
             (concat
              "## Syntax Rules\n\n"
              "Write one `identifier = expression` statement per line. "
-             (if root (format "Define the entry point `root = %s(...)` first." root)
-               "Define the entry point `root` first.")
+             (cond (edit-mode "Return only changed statements for the current program.")
+                   (root (format "Define the entry point `root = %s(...)` first." root))
+                   (t "Define the entry point `root` first."))
              "\nPass component arguments positionally. Omit trailing optional arguments or use null to skip an intermediate one."
              "\nUse double-quoted strings, numbers, booleans, null, arrays, objects, component calls, and references."
              "\nUse dot and index access, arithmetic, comparisons, &&, ||, ! and condition ? yes : no. Dot access on arrays plucks fields."
@@ -233,7 +234,9 @@ patch against the current UI."
                     (openui-prompt--calls library "actions" tool-calls))
             (openui-prompt--tool-list tools library)
             (concat "## Hoisting & Streaming (CRITICAL)\n\n"
-                    "Write the root layout first using forward references. Define children in visual order so they appear as they stream in. Keep every UI statement reachable from root.")
+                    (unless edit-mode
+                      "Write the root layout first using forward references. Define children in visual order so they appear as they stream in. ")
+                    "Keep every UI statement reachable from root.")
             (when examples
               (concat "## Examples\n\n"
                       (string-join (seq-filter (lambda (example)

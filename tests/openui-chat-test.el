@@ -118,5 +118,84 @@
           (should-not openui-chat--active))
       (kill-buffer buffer))))
 
+(ert-deftest openui-chat-patches-keep-native-widgets-and-form-state ()
+  (let ((buffer (openui-chat-create :edit-mode t))
+        request messages)
+    (unwind-protect
+        (with-current-buffer buffer
+          (setq openui-chat--stream-function
+                (lambda (history chunk done)
+                  (setq messages history request (openui-llm--new-completion chunk done))))
+          (openui-chat--ask "Build a form" "Build a form")
+          (let* ((original openui-chat--active)
+                 (view (openui-chat--turn-view original))
+                 (runtime (openui-chat--turn-runtime original))
+                 (source (concat "root = Stack([title, form, old])\n"
+                                 "title = TextContent(\"Before\")\n"
+                                 "form = Form(\"profile\", Buttons([Button(\"Save\")]), [field])\n"
+                                 "field = FormControl(\"Note\", Input(\"note\"))\n"
+                                 "old = TextContent(\"Remove me\")\n"))
+                 (patch (concat "root = Stack([title, form])\n"
+                                "title = TextContent(\"After\")\nold = null\n"))
+                 widget identity region)
+            (openui-chat-test--delta request source)
+            (funcall (openui-llm--request-decoder request) "data: [DONE]\n\n")
+            (setq widget (car widget-field-list)
+                  identity (openui-element-identity (car (openui-runtime-find runtime "field")))
+                  region (gethash identity (openui-view--section-regions view)))
+            (should (overlayp region))
+            (openui-view-edit-field (widget-field-start widget) "My note")
+            (openui-chat--ask "Change the title" "Change the title")
+            (should (eq (openui-chat--turn-target openui-chat--active) original))
+            (should (string-search "## Edit Mode" (gethash "content" (car messages))))
+            (should (string-search (concat "Current OpenUI program:\n" source)
+                                   (gethash "content" (car (last messages)))))
+            (openui-chat-test--delta request patch)
+            (should (string-search "Before" (buffer-string)))
+            (should-not (string-search "After" (buffer-string)))
+            (funcall (openui-llm--request-decoder request) "data: [DONE]\n\n")
+            (should (string-search "After" (buffer-string)))
+            (should-not (string-search "Remove me" (buffer-string)))
+            (should (eq widget (car widget-field-list)))
+            (should (eq region (gethash identity (openui-view--section-regions view))))
+            (should (string-search "My note" (buffer-string)))
+            (should (equal (gethash "value" (gethash "note" (gethash "profile" (openui-runtime-forms runtime))))
+                           "My note"))
+            (should (string-search "View updated reply" (buffer-string)))
+            (goto-char (point-max))
+            (openui-chat-copy-source)
+            (should (equal (current-kill 0) patch))
+            (goto-char (openui-chat--turn-heading original))
+            (should (equal (openui-chat--source-at-point) source))
+            (openui-chat--ask "Try another change" "Try another change")
+            (should (string-search "After" (gethash "content" (car (last messages)))))
+            (openui-chat-test--delta request "title = TextContent(\"Unfinished edit\")")
+            (openui-chat-cancel)
+            (should (string-search "After" (buffer-string)))
+            (should-not (string-search "Unfinished edit" (buffer-string)))))
+      (kill-buffer buffer))))
+
+(ert-deftest openui-chat-shows-parser-diagnostics-and-raw-source ()
+  (let ((buffer (openui-chat-create))
+        request
+        (source "root = Stack([MysteryBox()])\n"))
+    (unwind-protect
+        (with-current-buffer buffer
+          (setq openui-chat--stream-function
+                (lambda (_messages chunk done)
+                  (setq request (openui-llm--new-completion chunk done))))
+          (openui-chat--ask "Generate UI" "Generate UI")
+          (openui-chat-test--delta request source)
+          (funcall (openui-llm--request-decoder request) "data: [DONE]\n\n")
+          (should (string-search "Diagnostics" (buffer-string)))
+          (should (string-search "unknown-component" (buffer-string)))
+          (save-window-excursion
+            (openui-chat-view-source)
+            (unwind-protect
+                (progn (should (derived-mode-p 'special-mode))
+                       (should (equal (buffer-string) source)))
+              (kill-buffer (current-buffer)))))
+      (kill-buffer buffer))))
+
 (provide 'openui-chat-test)
 ;;; openui-chat-test.el ends here

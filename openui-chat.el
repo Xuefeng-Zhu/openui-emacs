@@ -19,9 +19,14 @@ provider as accepted by `openui-runtime-create'.")
   "Tool names or descriptors passed to the system prompt for new chats.
 See `openui-prompt-generate' for the descriptor shape.")
 
+(defcustom openui-chat-edit-mode nil
+  "Whether follow-up replies request patches for the latest rendered UI."
+  :type 'boolean
+  :group 'openui)
+
 (cl-defstruct openui-chat--turn
   "One user message and its assistant reply in the transcript."
-  message parser source runtime view footer footer-end error complete request)
+  message parser source runtime view target heading footer footer-end diagnostics error complete request)
 
 (defvar-local openui-chat--library nil)
 (defvar-local openui-chat--tools nil)
@@ -45,7 +50,7 @@ See `openui-prompt-generate' for the descriptor shape.")
   (insert (propertize text 'read-only t 'rear-nonsticky t 'face face)))
 
 (defun openui-chat--write-status (turn)
-  "Update the error and Retry control for TURN."
+  "Update the footer for TURN with the outcome and diagnostics."
   (let ((inhibit-read-only t) (inhibit-modification-hooks t))
     (save-excursion
       (goto-char (openui-chat--turn-footer turn))
@@ -53,28 +58,52 @@ See `openui-prompt-generate' for the descriptor shape.")
       (when-let ((error-text (openui-chat--turn-error turn)))
         (openui-chat--insert (concat error-text "\n") 'openui-error)
         (when (eq turn (car openui-chat--turns))
-          (openui-render-button "Retry" #'openui-chat-retry)
-          (add-text-properties (line-beginning-position) (point)
-                               '(read-only t rear-nonsticky t))
-          (openui-chat--insert "\n")))
+          (openui-chat--footer-button "Retry" #'openui-chat-retry)))
+      (when-let ((target (and (openui-chat--turn-complete turn) (openui-chat--turn-target turn))))
+        (openui-chat--footer-button "View updated reply"
+                                    (lambda () (goto-char (openui-chat--turn-heading target)))))
+      (when-let ((diagnostics (openui-chat--turn-diagnostics turn)))
+        (openui-chat--insert "Diagnostics\n" 'openui-heading)
+        (dolist (diagnostic diagnostics)
+          (openui-chat--insert (concat (openui-view--diagnostic-text diagnostic) "\n") 'openui-error)))
       (set-marker (openui-chat--turn-footer-end turn) (point)))))
+
+(defun openui-chat--footer-button (label callback)
+  "Insert a read-only footer button with LABEL and CALLBACK."
+  (let ((start (point)))
+    (openui-render-button label callback)
+    (add-text-properties start (point) '(read-only t rear-nonsticky t))
+    (openui-chat--insert "\n")))
+
+(defun openui-chat--latest-view ()
+  "Return the most recent completed reply with a mounted UI."
+  (seq-some (lambda (turn)
+              (when (openui-chat--turn-complete turn)
+                (let* ((target (or (openui-chat--turn-target turn) turn))
+                       (frame (openui-runtime-frame (openui-chat--turn-runtime target))))
+                  (when (openui-frame-root frame) target))))
+            openui-chat--turns))
 
 (defun openui-chat--append (display message)
   "Insert DISPLAY and an empty assistant reply for user MESSAGE."
-  (let* ((tools openui-chat--tools)
-         (runtime (openui-runtime-create openui-chat--library
-                                         :functions openui-chat--functions
-                                         :provider (when (functionp tools) tools)
-                                         :tools (when (hash-table-p tools) tools)
-                                         :on-event (apply-partially #'openui-chat--event (current-buffer))))
-         (turn (make-openui-chat--turn :message message :runtime runtime))
+  (let* ((target (and openui-chat-edit-mode (openui-chat--latest-view)))
+         (tools openui-chat--tools)
+         (runtime (unless target
+                    (openui-runtime-create openui-chat--library
+                                           :functions openui-chat--functions
+                                           :provider (when (functionp tools) tools)
+                                           :tools (when (hash-table-p tools) tools)
+                                           :on-event (apply-partially #'openui-chat--event (current-buffer)))))
+         (turn (make-openui-chat--turn :message message :runtime runtime :target target))
          (inhibit-read-only t) (inhibit-modification-hooks t))
     (save-excursion
       (goto-char openui-chat--composer)
       (openui-chat--insert "You\n" 'openui-heading)
       (openui-chat--insert (concat display "\n\n"))
+      (setf (openui-chat--turn-heading turn) (point-marker))
       (openui-chat--insert "Assistant\n" 'openui-heading)
-      (setf (openui-chat--turn-view turn) (openui-view--embed runtime (point)))
+      (when runtime
+        (setf (openui-chat--turn-view turn) (openui-view--embed runtime (point))))
       (openui-chat--insert "\n")
       (setf (openui-chat--turn-footer turn) (point-marker)
             (openui-chat--turn-footer-end turn) (point-marker))
@@ -87,41 +116,75 @@ See `openui-prompt-generate' for the descriptor shape.")
 
 (defun openui-chat--messages (turn)
   "Build the request messages for TURN from the chat history."
-  (let* ((specs (or openui-chat--tool-specs
+  (let* ((target (openui-chat--turn-target turn))
+         (specs (or openui-chat--tool-specs
                     (and (hash-table-p openui-chat--tools)
                          (sort (hash-table-keys openui-chat--tools) #'string<))))
          (system (openui-prompt-generate openui-chat--library :tools (and openui-chat--tools specs)
-                                          :tool-calls openui-chat--tools))
+                                          :tool-calls openui-chat--tools :edit-mode target))
          (history (list (openui-object "role" "system" "content" system)))
          (message (openui-chat--turn-message turn))
          errors)
     (dolist (previous (reverse openui-chat--turns))
       (when (openui-chat--turn-complete previous)
         (push (openui-object "role" "user" "content" (openui-chat--turn-message previous)) history)
-        (push (openui-object "role" "assistant" "content" (openui-chat--turn-source previous)) history)
-        (setq errors (openui-frame-errors (openui-runtime-frame (openui-chat--turn-runtime previous))))))
+        (push (openui-object "role" "assistant" "content"
+                             (openui--marker-content (openui-chat--turn-source previous) t)) history)
+        (let ((runtime (openui-chat--turn-runtime (or (openui-chat--turn-target previous) previous))))
+          (setq errors (or (openui-chat--turn-diagnostics previous)
+                           (openui-frame-errors (openui-runtime-frame runtime)))))))
     (when errors
       (setq message (concat message "\n\nOpenUI diagnostics from the previous reply = "
                             (openui-prompt--json (vconcat errors)))))
+    (when target
+      (setq message (concat message "\n\nCurrent OpenUI program:\n"
+                            (openui--marker-content
+                             (openui-runtime-source (openui-chat--turn-runtime target)) t))))
     (nreverse (cons (openui-object "role" "user" "content" message) history))))
 
 (defun openui-chat--chunk (turn delta)
-  "Feed DELTA into the active TURN and repaint its native view."
-  (let ((parser (openui-chat--turn-parser turn)))
-    (openui-runtime-load (openui-chat--turn-runtime turn) (openui-parser-push parser delta))))
+  "Feed DELTA into active TURN and repaint a full reply."
+  (let ((program (openui-parser-push (openui-chat--turn-parser turn) delta)))
+    (when-let ((runtime (openui-chat--turn-runtime turn)))
+      (openui-runtime-load runtime program))))
+
+(defun openui-chat--apply-patch (turn program failure)
+  "Finalize patch TURN with parsed PROGRAM and transport FAILURE."
+  (let* ((source (openui-chat--turn-source turn))
+         (runtime (openui-chat--turn-runtime (openui-chat--turn-target turn)))
+         (diagnostics (seq-filter (lambda (item)
+                                    (member (gethash "code" item) '("parse-failed" "parse-exception")))
+                                  (openui-program-errors program))))
+    (when (openui-program-incomplete program)
+      (setq diagnostics
+            (append diagnostics (list (openui--diagnostic "parser" "parse-failed"
+                                                           "Incomplete statement at the end of the patch")))))
+    (unless failure
+      (openui-render--flush-fields)
+      (let ((frame (openui-runtime-apply-patch runtime source)))
+        (setq diagnostics (append diagnostics (openui-program-errors (openui-frame-program frame))))))
+    diagnostics))
 
 (defun openui-chat--finish (turn failure)
   "Finish active TURN with FAILURE, or finalize a successful reply."
   (let* ((parser (openui-chat--turn-parser turn))
+         (source (decode-coding-string (openui-parser-bytes parser) 'utf-8-unix))
+         (program (openui-parser-finish parser))
          (runtime (openui-chat--turn-runtime turn))
-         (text (decode-coding-string (openui-parser-bytes parser) 'utf-8-unix)))
+         diagnostics)
+    (setf (openui-chat--turn-source turn) source)
+    (condition-case err
+        (if runtime
+            (progn
+              (setq diagnostics (openui-program-errors program))
+              (unless failure
+                (openui-runtime-load runtime program)
+                (setf (openui-runtime-source runtime) source)))
+          (setq diagnostics (openui-chat--apply-patch turn program failure)))
+      (error (setq failure (error-message-string err))))
     (setq openui-chat--active nil)
-    (setf (openui-chat--turn-source turn) (openui--marker-content text t))
-    (unless failure
-      (condition-case err
-          (openui-runtime-load runtime (openui-parser-finish parser))
-        (error (setq failure (error-message-string err)))))
-    (setf (openui-chat--turn-error turn) failure
+    (setf (openui-chat--turn-diagnostics turn) diagnostics
+          (openui-chat--turn-error turn) failure
           (openui-chat--turn-complete turn) (not failure)
           (openui-chat--turn-request turn) nil)
     (setq openui-chat--status (if failure "Error" "Done"))
@@ -140,13 +203,16 @@ See `openui-prompt-generate' for the descriptor shape.")
   (let ((buffer (current-buffer))
         (parser (openui-parser-create openui-chat--library)))
     (setf (openui-chat--turn-error turn) nil
+          (openui-chat--turn-source turn) nil
+          (openui-chat--turn-diagnostics turn) nil
           (openui-chat--turn-parser turn) parser)
     (setq openui-chat--active turn openui-chat--status "Streaming…")
     (openui-chat--write-status turn)
     (force-mode-line-update)
     (condition-case err
         (progn
-          (openui-runtime-load (openui-chat--turn-runtime turn) (openui-parser-push parser ""))
+          (when-let ((runtime (openui-chat--turn-runtime turn)))
+            (openui-runtime-load runtime (openui-parser-push parser "")))
           (let ((request
                  (funcall openui-chat--stream-function (openui-chat--messages turn)
                           (apply-partially #'openui-chat--deliver buffer turn #'openui-chat--chunk)
@@ -225,13 +291,49 @@ See `openui-prompt-generate' for the descriptor shape.")
     (when-let ((request (and turn (openui-chat--turn-request turn))))
       (openui-llm-cancel request)))
   (dolist (turn openui-chat--turns)
-    (setf (openui-view--section-buffer (openui-chat--turn-view turn)) nil)
-    (openui-runtime-close (openui-chat--turn-runtime turn))))
+    (when-let ((view (openui-chat--turn-view turn)))
+      (setf (openui-view--section-buffer view) nil)
+      (openui-runtime-close (openui-chat--turn-runtime turn)))))
+
+(defun openui-chat--source-at-point ()
+  "Return the raw assistant message at point or the most recent reply."
+  (let ((turn (or (seq-find (lambda (turn)
+                             (<= (openui-chat--turn-heading turn)
+                                 (point) (openui-chat--turn-footer-end turn)))
+                           openui-chat--turns)
+                  (car openui-chat--turns))))
+    (unless turn (user-error "There is no assistant reply"))
+    (let ((source (or (openui-chat--turn-source turn)
+                      (openui--decode-source
+                       (openui-parser-bytes (openui-chat--turn-parser turn)) nil))))
+      (when (string-empty-p source) (user-error "This reply has no source text"))
+      source)))
+
+(defun openui-chat-view-source ()
+  "Display the raw assistant reply at point in a source buffer."
+  (interactive)
+  (let ((source (openui-chat--source-at-point))
+        (buffer (get-buffer-create "*OpenUI Source*")))
+    (with-current-buffer buffer
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (insert source)
+        (goto-char (point-min))
+        (special-mode)))
+    (pop-to-buffer buffer)))
+
+(defun openui-chat-copy-source ()
+  "Copy the raw assistant reply at point to the kill ring."
+  (interactive)
+  (kill-new (openui-chat--source-at-point))
+  (message "Copied OpenUI source"))
 
 (defvar-keymap openui-chat-mode-map
   :doc "Keymap for the native OpenUI conversation."
   "C-c C-c" #'openui-chat-send
   "C-c C-r" #'openui-chat-retry
+  "C-c C-s" #'openui-chat-view-source
+  "C-c C-w" #'openui-chat-copy-source
   "C-g" #'openui-chat-cancel
   "RET" #'openui-chat--return
   "<return>" #'openui-chat--return
@@ -251,16 +353,19 @@ See `openui-prompt-generate' for the descriptor shape.")
 
 ;;;###autoload
 (cl-defun openui-chat-create (&key library (tools openui-chat-tools)
-                                  (tool-specs openui-chat-tool-specs) functions)
+                                  (tool-specs openui-chat-tool-specs) functions
+                                  (edit-mode openui-chat-edit-mode))
   "Create a chat buffer for LIBRARY with optional host integrations.
 TOOLS and TOOL-SPECS default to the corresponding chat variables.
-FUNCTIONS maps custom library function names to their implementations."
+FUNCTIONS maps custom library function names to their implementations.
+EDIT-MODE enables incremental edits to the latest rendered reply."
   (let ((buffer (generate-new-buffer "*OpenUI Chat*")))
     (with-current-buffer buffer
       (openui-chat-mode)
       (setq openui-chat--library (or library (openui-library-default))
             openui-chat--tools tools openui-chat--tool-specs tool-specs
-            openui-chat--functions functions))
+            openui-chat--functions functions)
+      (setq-local openui-chat-edit-mode edit-mode))
     buffer))
 
 ;;;###autoload
