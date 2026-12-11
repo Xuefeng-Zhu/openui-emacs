@@ -294,9 +294,8 @@ Refresh SECTION if the image belongs to an embedded view."
 
 (defun openui-render--tag ()
   "Draw a tag with an optional icon."
-  (openui-render-line (format "[%s]" (string-join
-                                      (delq nil (list (openui-render--prop "icon") (openui-render--prop "text")))
-                                      " ")) 'openui-selected))
+  (openui-render-line (openui-render--tag-caption openui-render--element)
+                      (openui-render--tag-face openui-render--element)))
 
 (defun openui-render--tag-block ()
   "Draw the tag labels in the current group."

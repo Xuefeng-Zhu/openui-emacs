@@ -27,6 +27,10 @@
 
 (defun openui-render--table-less-p (left right)
   "Compare table cells LEFT and RIGHT in ascending order."
+  (when (openui-render--table-tag-p left)
+    (setq left (gethash "text" (openui-element-props left))))
+  (when (openui-render--table-tag-p right)
+    (setq right (gethash "text" (openui-element-props right))))
   (cond ((memq left '(nil :null)) (not (memq right '(nil :null))))
         ((memq right '(nil :null)) nil)
         ((and (numberp left) (numberp right)) (< left right))
@@ -87,6 +91,10 @@ Both functions receive a row and a column index; CELL also receives its width."
   "Return non-nil if VALUE is a button component in a table cell."
   (and (openui-element-p value) (member (openui-element-type value) openui--button-types)))
 
+(defun openui-render--table-tag-p (value)
+  "Return non-nil if VALUE is a tag component in a table cell."
+  (and (openui-element-p value) (equal (openui-element-type value) "Tag")))
+
 (defun openui-render--table ()
   "Render a sortable column-oriented table."
   (let* ((columns (vconcat (delq nil (mapcar #'openui-render--props
@@ -104,6 +112,8 @@ Both functions receive a row and a column index; CELL also receives its width."
          (display (lambda (value)
                     (cond ((openui-render--table-button-p value)
                            (format "[%s]" (openui-render--one-line (openui-render--button-caption value))))
+                          ((openui-render--table-tag-p value)
+                           (openui-render--one-line (openui-render--tag-caption value)))
                           ((or (openui-action-p value)
                                (stringp (openui--get value "type")))
                            (openui-render--one-line (openui--get value "label" "[Run]")))
@@ -124,7 +134,9 @@ Both functions receive a row and a column index; CELL also receives its width."
              (progn
                (openui-render-button label action)
                (insert (openui-render--table-pad "" (- size (string-width label)))))
-           (insert (openui-render--table-pad label size (equal type "number"))))))
+           (openui-render--insert (openui-render--table-pad label size (equal type "number"))
+                                  (when (openui-render--table-tag-p value)
+                                    (openui-render--tag-face value))))))
      (lambda (row index) (string-width (funcall display (funcall cell row index)))))))
 
 (defun openui-render--write-cell (id row column kind value)

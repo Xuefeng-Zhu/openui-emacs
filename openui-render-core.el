@@ -186,6 +186,22 @@ Renderers can insert attributed text and call this function in any order."
          (icon (openui--get (openui-render--props (gethash "icon" props)) "name")))
     (if (and icon (not (equal icon label))) (concat label " (" icon ")") label)))
 
+(defun openui-render--tag-caption (element)
+  "Return the visible label of tag ELEMENT, including its icon name."
+  (let* ((props (openui-element-props element))
+         (icon (openui-render--props (gethash "icon" props)))
+         (label (gethash "text" props)))
+    (format "[%s]" (string-join (delq nil (list (openui--get icon "name") label)) " "))))
+
+(defun openui-render--tag-face (element)
+  "Return the face for the variant of tag ELEMENT."
+  (pcase (gethash "variant" (openui-element-props element))
+    ("success" 'openui-success)
+    ("warning" 'openui-notice)
+    ("danger" 'openui-error)
+    ("info" 'openui-heading)
+    (_ 'openui-selected)))
+
 (defun openui-render--action (label &optional help face)
   "Insert the current component's action with LABEL, HELP, and FACE."
   (openui-render-button label (list #'openui-render--activate openui-render--id) help face))

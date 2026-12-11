@@ -91,6 +91,17 @@
       (should (equal (mapcar (lambda (event) (gethash "humanFriendlyMessage" event)) events)
                      '("Review" "Archive"))))))
 
+(ert-deftest openui-view-table-renders-and-sorts-tag-cells ()
+  (openui-render-test--view
+      (concat "root = Table([Col(\"Status\", "
+              "[Tag(\"Pending\"), Tag(\"Done\", Icon(\"check\"), \"sm\", \"success\")])])")
+    (should-not (string-match-p "\\_<Tag\\_>" (buffer-string)))
+    (should (eq (get-text-property (openui-render-test--search "[check Done]") 'face)
+                'openui-success))
+    (openui-render-test--press "Status")
+    (should (< (openui-render-test--search "[check Done]")
+               (openui-render-test--search "[Pending]")))))
+
 (ert-deftest openui-view-actions-and-inline-validation ()
   (openui-render-test--view
       (concat "root = Form(\"contact\", Buttons([send, link]), [FormControl(\"Address\", email, \"Hint\")])\n"
