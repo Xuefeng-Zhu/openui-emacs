@@ -41,6 +41,11 @@
   (when-let* ((field (openui-element-field openui-render--element)))
     (openui-runtime-read-field openui-render--runtime field openui-render--form)))
 
+(defun openui-render--field-pending-p ()
+  "Return non-nil while the current field's binding is unfinished."
+  (when-let* ((field (openui-element-field openui-render--element)))
+    (openui--pending-binding-p (openui-field-value field))))
+
 (defun openui-render--field-error (runtime field form)
   "Return the RUNTIME validation message for FIELD in FORM."
   (openui--get (gethash (or form :null) (openui-runtime-field-errors runtime))
@@ -74,13 +79,15 @@
   "Plan an editable widget at KEY for VALUE, invoking TARGET after edits.
 HELP describes the widget.  SECRET masks characters.  WIDTH is its minimum
 display width when used in an aligned column."
-  (openui-render--save-text)
-  (push (make-openui-render--part
-         :key (cons openui-render--id (list 'field key))
-         :kind 'field
-         :value (list :value (openui-render--text value) :target target :help help
-                      :prefix openui-render--prefix :secret secret :width width))
-        openui-render--slots))
+  (if (openui-render--field-pending-p)
+      (openui-render--insert (format "[%s]" (if secret "" (openui-render--text value))) 'openui-muted)
+    (openui-render--save-text)
+    (push (make-openui-render--part
+           :key (cons openui-render--id (list 'field key))
+           :kind 'field
+           :value (list :value (openui-render--text value) :target target :help help
+                        :prefix openui-render--prefix :secret secret :width width))
+          openui-render--slots)))
 
 (defun openui-render--mount-field (options)
   "Mount a widget for OPTIONS at point and return it."
@@ -180,10 +187,12 @@ display width when used in an aligned column."
                           (seq-filter #'openui-element-p (openui-render--prop "items"))))
          (current (or (car (rassoc value choices)) (openui-render--prop "placeholder") "Choose")))
     (openui-render--insert (concat label " ") 'openui-heading)
-    (openui-render-button (format "[%s]" current)
-                          (list #'openui-render--choose openui-render--id label choices) label
-                          (when-let* ((size (openui-render--size-face (openui-render--prop "size"))))
-                            (list 'button size)))
+    (if (openui-render--field-pending-p)
+        (openui-render--insert (format "[%s]" current) 'openui-muted)
+      (openui-render-button (format "[%s]" current)
+                            (list #'openui-render--choose openui-render--id label choices) label
+                            (when-let* ((size (openui-render--size-face (openui-render--prop "size"))))
+                              (list 'button size))))
     (openui-render--end-line)))
 
 (defun openui-render--change-selection (id key multiple object)
@@ -222,11 +231,12 @@ display width when used in an aligned column."
                (mark (if multiple (if selected "[x]" "[ ]") (if selected "(*)" "( )")))
                (icon (openui--get (openui-render--props (gethash "icon" props)) "name"))
                (label (if icon (format "%s %s (%s)" mark title icon) (format "%s %s" mark title))))
-          (if (eq (gethash "disabled" props) t)
-              (openui-render--insert (concat label " (disabled)") 'openui-muted)
-            (openui-render-button label (list #'openui-render--change-selection
-                                              openui-render--id key multiple object)
-                                  (or detail title) (and selected 'openui-selected)))
+          (cond ((eq (gethash "disabled" props) t)
+                 (openui-render--insert (concat label " (disabled)") 'openui-muted))
+                ((openui-render--field-pending-p) (openui-render--insert label 'openui-muted))
+                (t (openui-render-button label (list #'openui-render--change-selection
+                                                    openui-render--id key multiple object)
+                                         (or detail title) (and selected 'openui-selected))))
           (openui-render--end-line)
           (when detail (openui-render-line detail 'openui-muted))
           (openui-render-child (gethash "topContent" props)))))))

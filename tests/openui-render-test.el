@@ -144,6 +144,42 @@
                      (openui-view--fragment-widget part)))
               openui-view--fragments)))
 
+(ert-deftest openui-view-stream-keeps-an-unfinished-binding-read-only ()
+  (let* (event
+         (runtime (openui-runtime-create nil :on-event (lambda (value) (setq event value))))
+         (parser (openui-parser-create))
+         (buffer (openui-view-mount runtime))
+         (prefix (concat "$name = \"seed\"\n$other = \"\"\n"
+                         "root = Stack([other, field, Button(\"Send\")])\n"
+                         "other = Input(\"other\", \"Other\", \"text\", null, $other)\n"
+                         "field = Input(\"name\", \"Name\", \"text\", null, $"))
+         (keys '("$n" "$na" "$nam" "$name")))
+    (unwind-protect
+        (with-current-buffer buffer
+          (openui-runtime-load runtime (openui-parser-push parser prefix))
+          (cl-loop for char across "name"
+                   for key in keys
+                   do (openui-runtime-load runtime (openui-parser-push parser (char-to-string char)))
+                   do (let ((position (openui-render-test--search "Name [")))
+                        (should-not (openui-render-test--field "field"))
+                        (should-error (openui-view-edit-field (+ position 6) "Wrong") :type 'user-error)
+                        (openui-runtime-write runtime "field" "Wrong")
+                        (should (equal (gethash key (openui-runtime-state runtime))
+                                       (and (equal key "$name") "seed"))))
+                   do (openui-view-edit-field (widget-field-start (openui-render-test--field "other"))
+                                              "Typed"))
+          (openui-runtime-load runtime (openui-parser-push parser " "))
+          (should-not (openui-render-test--field "field"))
+          (openui-runtime-load runtime (openui-parser-push parser ")"))
+          (openui-view-edit-field (widget-field-start (openui-render-test--field "field")) "Ada")
+          (openui-runtime-load runtime (openui-parser-finish parser))
+          (should (button-at (openui-render-test--search "[Send]")))
+          (openui-render-test--press "[Send]")
+          (should (openui-json-equal (gethash "formState" event)
+                                     (openui-object "$name" "Ada" "$other" "Typed"))))
+      (kill-buffer buffer)
+      (openui-runtime-close runtime))))
+
 (ert-deftest openui-view-patch-updates-untouched-and-reset-defaults ()
   ;; Compare createStore.initialize and reset at upstream 1d57534.
   (dolist (case '(untouched reset written hydrated))

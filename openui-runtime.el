@@ -771,16 +771,17 @@ Return a pair of the matching element and its enclosing form."
 
 (defun openui-runtime-write-field (runtime field value &optional form)
   "Write VALUE to FIELD in FORM using RUNTIME."
-  (let* ((value (or value :null)) (key (openui-field-name field))
-         (binding (openui-field-value field))
-         (errors (openui--form-scope (openui-runtime-field-errors runtime) form))
-         (diagnostic (openui-validate-field value (openui-field-rules field))))
-    (if diagnostic (puthash key diagnostic errors) (remhash key errors))
-    (if (openui-binding-p binding)
-        (openui-runtime-set runtime (openui-binding-name binding) value)
-      (puthash key (openui-object "value" value "componentType" (openui-field-type field))
-               (openui--form-scope (openui-runtime-forms runtime) form))
-      (openui--runtime-update runtime))))
+  (let ((binding (openui-field-value field)))
+    (unless (openui--pending-binding-p binding)
+      (let* ((value (or value :null)) (key (openui-field-name field))
+             (errors (openui--form-scope (openui-runtime-field-errors runtime) form))
+             (diagnostic (openui-validate-field value (openui-field-rules field))))
+        (if diagnostic (puthash key diagnostic errors) (remhash key errors))
+        (if (openui-binding-p binding)
+            (openui-runtime-set runtime (openui-binding-name binding) value)
+          (puthash key (openui-object "value" value "componentType" (openui-field-type field))
+                   (openui--form-scope (openui-runtime-forms runtime) form))
+          (openui--runtime-update runtime))))))
 
 (defun openui-runtime-write (runtime id value)
   "Write VALUE to the rendered field identified by ID in RUNTIME."

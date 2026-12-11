@@ -73,7 +73,15 @@
   "Read delimited argument or array items from READER until CLOSE."
   (let (items)
     (while (not (openui--accept reader close))
-      (unless (openui--accept reader ",") (push (openui--expression reader 0) items)))
+      (unless (openui--accept reader ",")
+        (let* ((expr (openui--expression reader 0))
+               (next (and (equal close ")") (equal (openui--peek reader) close)
+                          (aref (openui--reader-tokens reader) (openui--reader-index reader)))))
+          ;; A synthetic close can still be preceded by more of the argument.
+          (when (and next (= (openui--token-start next) (openui--token-end next))
+                     (eq (car expr) 'ref) (openui--state-name-p (nth 1 expr)))
+            (setq expr (append expr '(t))))
+          (push expr items))))
     (nreverse items)))
 
 (defun openui--function-name-p (library name)

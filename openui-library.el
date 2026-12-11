@@ -34,8 +34,12 @@
   type props id identity statement)
 
 (cl-defstruct openui-binding
-  "A reference to writable OpenUI state."
-  name)
+  "A reference to OpenUI state, pending while its name can still change."
+  name pending)
+
+(defun openui--pending-binding-p (value)
+  "Return non-nil when VALUE is an unfinished state binding."
+  (and (openui-binding-p value) (openui-binding-pending value)))
 
 (cl-defstruct openui-action
   "A plan containing ordered OpenUI action steps."

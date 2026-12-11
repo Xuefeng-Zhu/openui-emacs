@@ -370,6 +370,7 @@ Constrain its display to SIZE pixels when provided."
 (defun openui-render--modal-visible-p (open)
   "Return non-nil when OPEN activates the current modal."
   (and (not (eq openui-render--local :closed))
+       (not (openui--pending-binding-p open))
        (member (openui-runtime-read openui-render--runtime open) '(t "true"))))
 
 (defun openui-render--modal ()

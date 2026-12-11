@@ -462,7 +462,13 @@ Use COMPONENT to select the schema for a component parameter."
                (binding (and (openui-param-binding param)
                              (or (eq (car arg) 'assign)
                                  (and (eq (car arg) 'ref) (openui--state-name-p (nth 1 arg))))))
-               (result (cond (binding (cons (make-openui-binding :name (nth 1 arg)) nil))
+               (result (cond (binding
+                              (cons (make-openui-binding
+                                     :name (nth 1 arg)
+                                     :pending (and (eq (car arg) 'ref) (nth 2 arg)
+                                                   (not (openui-program-final
+                                                         (openui--evaluator-program evaluator)))))
+                                    nil))
                              ((and card (equal key "id") (or (not card-id) (stringp card-id)))
                               (cons card-id nil))
                              (t (openui--eval-parameter evaluator arg param child t name))))
