@@ -555,6 +555,16 @@ Coalesce reentrant calls."
 (defconst openui--button-types '("Button" "IconButton" "FollowUpItem")
   "Built-in button components with a default action.")
 
+(defun openui--field-rules (type props)
+  "Combine explicit rules in PROPS with the browser Input TYPE equivalents."
+  (let* ((rules (gethash "rules" props))
+         (format (and (equal type "Input") (gethash "type" props))))
+    (if (member format '("email" "url"))
+        (let ((combined (if (hash-table-p rules) (copy-hash-table rules) (openui-object))))
+          (puthash format t combined)
+          combined)
+      rules)))
+
 (defun openui-element-field (element)
   "Return the field descriptor of ELEMENT, if it is an input."
   (let* ((type (openui-element-type element)) (props (openui-element-props element))
@@ -569,7 +579,7 @@ Coalesce reentrant calls."
               (puthash key (openui--boolean (eq (gethash "defaultChecked" (openui-element-props item)) t))
                        defaults)))
           (unless (zerop (hash-table-count defaults)) (setq value defaults))))
-      (make-openui-field :name name :type (downcase type) :value value :rules (gethash "rules" props)))))
+      (make-openui-field :name name :type (downcase type) :value value :rules (openui--field-rules type props)))))
 
 (defun openui-runtime-fields (runtime form)
   "Return all rendered fields in the FORM scope of RUNTIME."

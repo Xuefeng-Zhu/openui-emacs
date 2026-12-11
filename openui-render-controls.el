@@ -109,6 +109,20 @@ display width when used in an aligned column."
     (add-text-properties (1- (point)) (point) '(read-only t rear-nonsticky t))
     widget))
 
+(defun openui-render--write-input (id type value)
+  "Publish input VALUE of TYPE for occurrence ID as a string."
+  (let ((value (replace-regexp-in-string "[\r\n]" "" value)))
+    (when (member type '("email" "url"))
+      (setq value (string-trim value)))
+    (when (equal type "number")
+      (let ((case-fold-search nil))
+        (unless (string-match-p (rx string-start (? "-")
+                                    (or (+ digit) (seq (* digit) "." (+ digit)))
+                                    (? (in "Ee") (? (in "+-")) (+ digit)) string-end)
+                                value)
+          (setq value ""))))
+    (openui-render--write id value)))
+
 (defun openui-render--text-field ()
   "Render an input, text area, or date entry."
   (let* ((label (openui-render--field-label))
@@ -128,8 +142,10 @@ display width when used in an aligned column."
                                  (mapconcat (lambda (key) (openui-render--text (gethash key value)))
                                             '("from" "to") " / ")
                                value)
-                             (list (if range #'openui-render--write-date-range #'openui-render--write)
-                                   openui-render--id)
+                             (cond (range (list #'openui-render--write-date-range openui-render--id))
+                                   ((equal (openui-element-type openui-render--element) "Input")
+                                    (list #'openui-render--write-input openui-render--id type))
+                                   (t (list #'openui-render--write openui-render--id)))
                              (if (member type '("email" "url" "number"))
                                  (format "%s, %s" help type) help)
                              (equal type "password"))

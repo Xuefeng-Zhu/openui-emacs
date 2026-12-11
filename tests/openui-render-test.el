@@ -270,6 +270,19 @@
              (rows (openui-runtime-read-field runtime (openui-element-field element) nil)))
         (should (openui-json-equal (gethash "values" (aref rows 0)) [7]))))))
 
+(ert-deftest openui-view-input-types-apply-native-value-semantics ()
+  (openui-render-test--view
+      (concat "root = Stack([email, number])\n$email = \"\"\n$number = \"\"\n"
+              "email = Input(\"email\", null, \"email\", null, $email)\n"
+              "number = Input(\"number\", null, \"number\", null, $number)")
+    (openui-view-edit-field (widget-field-start (openui-render-test--field "email")) " bad ")
+    (openui-render-test--search "Please enter a valid email")
+    (should (equal (gethash "$email" (openui-runtime-state runtime)) "bad"))
+    (openui-view-edit-field (widget-field-start (openui-render-test--field "number")) "2junk")
+    (should (equal (gethash "$number" (openui-runtime-state runtime)) ""))
+    (openui-view-edit-field (widget-field-start (openui-render-test--field "number")) "-2.5e1")
+    (should (equal (gethash "$number" (openui-runtime-state runtime)) "-2.5e1"))))
+
 (ert-deftest openui-view-editable-table-drafts-reset-and-save ()
   (openui-render-test--view
       (concat "root = EditableTable(\"scores\", [{type:\"number\",key:\"Score\",header:\"\"}, "
