@@ -274,6 +274,17 @@
     (openui-render-test--press "[Previous page]")
     (openui-render-test--search "Edited")))
 
+(ert-deftest openui-view-list-block-uses-numbered-or-image-markers-and-size ()
+  (let ((items "[ListItem(\"First\", null, {src:\"image.png\",alt:\"Preview\"}), ListItem(\"Second\")]"))
+    (openui-render-test--view (format "root = ListBlock(%s, \"number\", \"small\")" items)
+      (openui-render-test--search "1. First")
+      (openui-render-test--search "2. Second")
+      (should (memq 'openui-small (get-text-property (openui-render-test--search "First") 'face)))
+      (should-not (string-match-p "Preview" (buffer-string))))
+    (openui-render-test--view (format "root = ListBlock(%s, \"image\")" items)
+      (openui-render-test--search "[Image: Preview]")
+      (should-not (string-match-p "1. First" (buffer-string))))))
+
 (ert-deftest openui-view-icons-use-native-glyphs-and-category-fallback ()
   (cl-letf (((symbol-function 'char-displayable-p) (lambda (&rest _) t)))
     (openui-render-test--view

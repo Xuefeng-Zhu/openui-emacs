@@ -409,19 +409,32 @@ Constrain its display to SIZE pixels when provided."
                         (delq nil (list 'openui-selected
                                         (openui-render--size-face (openui-render--prop "size")))))))
 
-(defun openui-render--list-item ()
-  "Draw a titled list item with an optional image or action."
+(defun openui-render--list-item (&optional index compact)
+  "Draw a list item with optional numeric INDEX and COMPACT sizing."
   (let ((image (openui-render--prop "image"))
         (title (openui-render--prop "title"))
         (subtitle (openui-render--prop "subtitle"))
-        (action (openui-render--prop "action")))
-    (openui-render--insert (openui-render--glyph "• " "- ") 'openui-muted)
-    (openui-render-line title 'openui-heading)
-    (openui-render-line subtitle 'openui-muted)
-    (openui-render--insert-image (openui--get image "alt") (openui--get image "src"))
+        (action (openui-render--prop "action"))
+        (size (and compact 'openui-small)))
+    (cond (index (openui-render--insert (format "%d. " index) 'openui-muted))
+          (image (let ((openui-render--inline t))
+                   (openui-render--insert-image (openui--get image "alt") (openui--get image "src")
+                                                (if compact 20 32))))
+          (t (openui-render--insert (openui-render--glyph "• " "- ") 'openui-muted)))
+    (openui-render-line title (delq nil (list 'openui-heading size)))
+    (openui-render-line subtitle (delq nil (list 'openui-muted size)))
     (when action
       (openui-render--component-button (openui-render--prop "actionLabel" title))
       (openui-render--end-line))))
+
+(defun openui-render--list-block ()
+  "Draw a numbered or image list at the requested size."
+  (let ((numbered (equal (openui-render--prop "variant" "number") "number"))
+        (compact (equal (openui-render--prop "size") "small")))
+    (cl-loop for item across (vconcat (openui-render--prop "items")) for index from 1
+             when (openui-element-p item) do
+             (let ((openui-render--element item) (openui-render--id (openui-element-identity item)))
+               (openui-render--list-item (and numbered index) compact)))))
 
 (defun openui-render--variant-text ()
   "Draw value and subtext using their sizes and variants."
@@ -643,7 +656,8 @@ Constrain its display to SIZE pixels when provided."
     (openui-render--tag "Tag")
     (openui-render--icon "Icon")
     (openui-render--entities "EntityList")
-    ((lambda () (openui-render--children "items")) "ListBlock" "FollowUpBlock")
+    (openui-render--list-block "ListBlock")
+    ((lambda () (openui-render--children "items")) "FollowUpBlock")
     (openui-render--list-item "ListItem")
     (openui-render--variant-text "Text" "BoldText")
     (openui-render--media-text "IconText" "ImageText" "ImageTextLarge")

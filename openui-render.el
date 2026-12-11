@@ -109,6 +109,11 @@ LIBRARY defaults to the bundled library.  Return NAME."
    (when (equal type "ImageGallery")
      (mapcar (lambda (item) (gethash (openui--get item "src") openui-render--image-cache))
              (gethash "images" props)))
+   (when (equal type "ListBlock")
+     (mapcar (lambda (item)
+               (gethash (openui--get (openui--get (openui-render--props item) "image") "src")
+                        openui-render--image-cache))
+             (gethash "items" props)))
    (when (equal type "ListItem")
      (list (gethash (openui--get (gethash "image" props) "src") openui-render--image-cache)))))
 
@@ -130,14 +135,14 @@ LIBRARY defaults to the bundled library.  Return NAME."
                       (when (and openui-render--graphic
                                  (memq render '(openui-render--image openui-render--card-item
                                                  openui-render--media-text openui-render--gallery
-                                                 openui-render--list-item)))
+                                                 openui-render--list-item openui-render--list-block)))
                         (openui-render--image-state type props))
                       (when (eq render 'openui-render--editable-table)
                         (gethash (cons 'editable-draft openui-render--id) openui-render--display-state))
                       (when field (list (openui-render--read-field)
                                         (openui-render--field-error openui-render--runtime field
                                                                     openui-render--form)))
-                      (when (or custom (memq render '(openui-render--button openui-render--list-item openui-render--input
+                      (when (or custom (memq render '(openui-render--button openui-render--list-item openui-render--list-block openui-render--input
                                                        openui-render--table openui-render--container openui-render--card-block)))
                         (openui-program-final (openui-frame-program openui-render--frame)))))
          (previous (gethash openui-render--id openui-render--old-cache))
