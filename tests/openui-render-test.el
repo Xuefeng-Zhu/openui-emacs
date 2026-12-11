@@ -129,6 +129,41 @@
         (kill-buffer buffer)
         (openui-runtime-close runtime)))))
 
+(ert-deftest openui-view-run-coalesces-in-flight-query-refreshes ()
+  ;; Two invalidations during a fetch coalesce in upstream 1d57534.
+  (dolist (settlement '(resolve reject closed))
+    (let* (requests
+           (cancelled 0)
+           (runtime (openui-runtime-create
+                     nil :provider (lambda (_name _args resolve reject)
+                                     (push (cons resolve reject) requests)
+                                     (lambda () (cl-incf cancelled)))))
+           (buffer (openui-view-mount runtime)))
+      (unwind-protect
+          (with-current-buffer buffer
+            (openui-runtime-load
+             runtime (concat "root = Stack([refresh, TextContent(q.label)])\n"
+                             "refresh = Button(\"Refresh\", Action([@Run(q)]))\n"
+                             "q = Query(\"read\", {}, {label:\"Waiting\"})"))
+            (openui-render-test--search "Waiting")
+            (openui-render-test--press "[Refresh]")
+            (openui-render-test--press "[Refresh]")
+            (should (= (length requests) 1))
+            (when (eq settlement 'closed)
+              (openui-runtime-close runtime)
+              (should (= cancelled 1)))
+            (if (eq settlement 'reject)
+                (funcall (cdar requests) "Offline")
+              (funcall (caar requests) (openui-object "label" "First result")))
+            (if (eq settlement 'closed)
+                (should (= (length requests) 1))
+              (should (= (length requests) 2))
+              (funcall (caar requests) (openui-object "label" "Refreshed result"))
+              (openui-render-test--search "Refreshed result")
+              (should (= (length requests) 2))))
+        (kill-buffer buffer)
+        (openui-runtime-close runtime)))))
+
 (ert-deftest openui-view-bundled-library-complete ()
   (let* ((components (openui-library-components (openui-library-default)))
          (known (hash-table-keys components)))

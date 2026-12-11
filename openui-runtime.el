@@ -23,7 +23,7 @@
 
 (cl-defstruct openui--work
   "Lifecycle of a single query or mutation."
-  kind expr status data error fingerprint request cancel refresh query)
+  kind expr status data error fingerprint request cancel refresh query needs-refresh)
 
 (cl-defstruct openui--query
   "Shared request and result for the active queries with one fingerprint."
@@ -242,7 +242,7 @@ Return a function that removes the subscription."
   "Invalidate and cancel outstanding work and refresh for WORK."
   (let ((cancel (openui--work-cancel work)) (refresh (openui--work-refresh work)))
     (setf (openui--work-request work) nil (openui--work-cancel work) nil
-          (openui--work-refresh work) nil)
+          (openui--work-refresh work) nil (openui--work-needs-refresh work) nil)
     (when-let ((query (openui--work-query work)))
       (setf (openui--work-query work) nil
             (openui--query-members query) (assq-delete-all work (openui--query-members query)))
@@ -483,6 +483,8 @@ With REFRESH, start another request once the shared request has settled."
       (openui--cancel-work work)
       (setf (openui--work-query work) query)
       (push (cons work name) (openui--query-members query)))
+    (when (and refresh (openui--query-request query))
+      (setf (openui--work-needs-refresh work) t))
     (cond
      ((and (not (openui--query-request query)) (or refresh (not (openui--query-result query))))
       (let ((token (list 'request)))
@@ -490,12 +492,20 @@ With REFRESH, start another request once the shared request has settled."
         (dolist (member (openui--query-members query))
           (openui--sync-query-result runtime (cdr member) (car member) query (car args)))
         (cl-labels ((complete (value message &optional code)
-                      (when (eq token (openui--query-request query))
+                      (when (and (eq token (openui--query-request query))
+                                 (not (openui-runtime-closed runtime)))
                         (setf (openui--query-request query) nil (openui--query-cancel query) nil
                               (openui--query-result query) (list value message code))
-                        (dolist (member (openui--query-members query))
-                          (openui--sync-query-result runtime (cdr member) (car member) query (car args)))
-                        (openui--runtime-update runtime))))
+                        (let (refresh-member)
+                          (dolist (member (openui--query-members query))
+                            (let ((peer (car member)) (peer-name (cdr member)))
+                              (when (openui--work-needs-refresh peer)
+                                (setq refresh-member member)
+                                (setf (openui--work-needs-refresh peer) nil))
+                              (openui--sync-query-result runtime peer-name peer query (car args))))
+                          (if refresh-member
+                              (openui--request-query runtime (cdr refresh-member) (car refresh-member) args t)
+                            (openui--runtime-update runtime))))))
           (let ((cancel (openui--call-tool runtime args (lambda (value) (complete value nil))
                                           (lambda (message &optional code) (complete nil message code)))))
             (when (eq token (openui--query-request query))
