@@ -23,7 +23,7 @@
 
 (cl-defstruct openui--deferred
   "Action argument saved for later evaluation."
-  expr context)
+  expr context program)
 
 (defconst openui--js-space
   " \t\n\r\f\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
@@ -524,7 +524,10 @@ Use COMPONENT to select the schema for a component parameter."
                  (or (not (equal name "Set")) (nth 1 args)))
             (openui--single-action name
                                    (if (equal name "Set")
-                                       (append names (list (make-openui--deferred :expr (nth 1 args) :context context)))
+                                       (list (car names)
+                                             (make-openui--deferred
+                                              :expr (nth 1 args) :context context
+                                              :program (openui--evaluator-program evaluator)))
                                      names))
           (make-openui-action)))
     (if (not (car args)) (make-openui-action)

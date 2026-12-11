@@ -541,6 +541,33 @@ tbl = Table([Col(\"Title\", tickets.rows.title), Col(\"Priority\", tickets.rows.
                   "$object = {}\n$items = [[], []]\n$empty = []\nalias = $empty")
         (should (equal (string-trim (buffer-string)) (cdr case)))))))
 
+(ert-deftest openui-view-serialization-preserves-deferred-value-statements ()
+  (let ((source (concat "root = Stack([apply, dynamic, Button(\"Send\")])\n"
+                        "apply = Button(\"Apply\", @Set($x, label))\n"
+                        "dynamic = Button(\"Dynamic\", @Set($x, record.title + $suffix))\n"
+                        "record = {title: label}\n"
+                        "label = \"reference\"\n"
+                        "$suffix = \" before click\"\n"
+                        "unused = \"orphan\""))
+        serialized)
+    (dotimes (pass 2)
+      (openui-render-test--view (if (zerop pass) source serialized)
+        (when (zerop pass)
+          (setq serialized (openui-serialize (openui-frame-root (openui-runtime-frame runtime))
+                                             (openui-runtime-library runtime)
+                                             (openui-runtime-state runtime)))
+          (should (string-match-p "^label = \"reference\"$" serialized))
+          (should-not (string-match-p "^unused =" serialized)))
+        (let (event)
+          (openui-runtime-subscribe-events runtime (lambda (value) (setq event value)))
+          (should (button-at (openui-render-test--search "[Apply]")))
+          (openui-render-test--press "[Apply]")
+          (should (equal (gethash "$x" (openui-runtime-state runtime)) "reference"))
+          (openui-runtime-set runtime "$suffix" " after click")
+          (openui-render-test--press "[Dynamic]")
+          (openui-render-test--press "[Send]")
+          (should (equal (openui--get (gethash "formState" event) "$x") "reference after click")))))))
+
 (ert-deftest openui-view-actions-and-inline-validation ()
   (openui-render-test--view
       (concat "root = Form(\"contact\", Buttons([send, link]), [FormControl(\"Address\", email, \"Hint\")])\n"

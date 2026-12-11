@@ -53,7 +53,8 @@
   "Serialize rendered ROOT with LIBRARY as OpenUI source.
 Optional STATE supplies state declarations written after the tree."
   (if (not root) ""
-    (let ((library (or library (openui-library-default))) (used (openui-object)) statements)
+    (let ((library (or library (openui-library-default)))
+          (used (openui-object)) (preserved (openui-object)) statements dependencies)
       (cl-labels
           ((arguments (name lookup render)
              (let* ((signature (gethash name (openui-library-components library)))
@@ -68,6 +69,14 @@ Optional STATE supplies state declarations written after the tree."
            (element-call (item)
              (arguments (openui-element-type item)
                         (lambda (key) (gethash key (openui-element-props item))) #'value))
+           (preserve (name program)
+             (when-let* ((statement (and (not (equal name "root")) (not (gethash name preserved))
+                                         (gethash name (openui-program-statements program))))
+                         ((eq (openui-statement-kind statement) 'value)))
+               (puthash name t preserved)
+               (dolist (reference (gethash name (openui-program-references program)))
+                 (preserve reference program))
+               (push (openui-statement-source statement) dependencies)))
            (action (item)
              (let ((steps
                     (mapcar
@@ -93,14 +102,17 @@ Optional STATE supplies state declarations written after the tree."
                           (string-match-p "\\`[A-Za-z_][A-Za-z_0-9]*\\'" id)
                           (or (not existing) (equal existing call)))
                      (progn
-                       (unless existing (push (concat id " = " call) statements))
+                       (unless existing (push (cons id call) statements))
                        (puthash id call used)
                        id)
                    call)))
               ((openui-binding-p item) (openui-binding-name item))
               ((openui--deferred-p item)
-               (expression (openui--deferred-expr item)
-                           (openui--context-locals (openui--deferred-context item))))
+               (let ((expr (openui--deferred-expr item))
+                     (locals (openui--context-locals (openui--deferred-context item))))
+                 (dolist (name (openui--references expr (mapcar #'car locals)))
+                   (preserve name (openui--deferred-program item)))
+                 (expression expr locals)))
               ((openui-action-p item) (action item))
               ((vectorp item) (concat "[" (mapconcat #'value item ", ") "]"))
               ((hash-table-p item)
@@ -132,10 +144,15 @@ Optional STATE supplies state declarations written after the tree."
                             (format "(%s)[%s]" (render (nth 1 expr)) (render (nth 2 expr)))))
                  ('assign (format "(%s = %s)" (nth 1 expr) (render (nth 2 expr))))
                  (_ "null")))))
-        (let ((entry (concat "root = " (element-call root))))
+        (let ((entry (concat "root = " (element-call root))) state-lines)
           (when state
-            (maphash (lambda (name item) (push (concat name " = " (value item)) statements)) state))
-          (string-join (cons entry (nreverse statements)) "\n"))))))
+            (maphash (lambda (name item) (push (concat name " = " (value item)) state-lines)) state))
+          (string-join
+           (append (list entry) (nreverse dependencies)
+                   (cl-loop for (name . call) in (nreverse statements)
+                            unless (gethash name preserved) collect (concat name " = " call))
+                   (nreverse state-lines))
+           "\n"))))))
 
 (provide 'openui-serialize)
 ;;; openui-serialize.el ends here
