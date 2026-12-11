@@ -360,6 +360,18 @@ Submit INVALID, then correct the value to VALID."
          (openui-runtime-close runtime)))))
 
 (openui-test--validation openui-validation-required "required" t "" "ok")
+(openui-test--validation openui-validation-negated-class "pattern" "^[\\D]+$" "123" "abc")
+
+(ert-deftest openui-regexp-negated-shorthands-compose-with-character-classes ()
+  (should (openui--pattern-p "^[\\D0]+$" "abc0"))
+  (should-not (openui--pattern-p "^[\\D0]+$" "abc1"))
+  (should (openui--pattern-p "^[^\\D]+$" "123"))
+  (should-not (openui--pattern-p "^[^\\D]+$" "abc"))
+  (should (openui--pattern-p "^[\\W]+$" "!é"))
+  (should-not (openui--pattern-p "^[\\W]+$" "_abc"))
+  (should (openui--pattern-p "^[\\S]+$" "abc"))
+  (should-not (openui--pattern-p "^[\\S]+$" "a b")))
+
 (openui-test--validation openui-validation-email "email" t "invalid@site" "a@site.test")
 (openui-test--validation openui-validation-url "url" t "site.test" "https://site.test/path")
 (openui-test--validation openui-validation-numeric "numeric" t "many" "1.25")
