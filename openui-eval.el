@@ -379,8 +379,9 @@ Preserve explicit null array elements when KEEP-NULL is non-nil."
           (cl-loop for item across value for index from 0
                    for checked = (openui--runtime-check evaluator item items
                                                        (openui--context-at context index)
-                                                       (and keep-null (eq (openui--slot library items)
-                                                                          'component)))
+                                                       (and keep-null
+                                                            (or (eq (openui--slot library items) 'component)
+                                                                (openui--matches-p library :null items final))))
                    when (cdr checked) do (setq invalid t)
                    when (car checked) do (push (car checked) filtered))
           (setq value (vconcat (nreverse filtered)))))
@@ -404,12 +405,15 @@ Preserve explicit null array elements when KEEP-NULL is non-nil."
         (openui--runtime-error evaluator context "Value does not match the schema")
         (cons nil t))))))
 
-(defun openui--eval-parameter (evaluator expr param context keep-null)
+(defun openui--eval-parameter (evaluator expr param context keep-null &optional component)
   "Evaluate EXPR for PARAM in CONTEXT using EVALUATOR.
-KEEP-NULL preserves explicit null entries in component arrays."
+KEEP-NULL preserves explicit null entries in component arrays.
+Use COMPONENT to select the schema for a component parameter."
   (let* ((value (openui--value evaluator expr context))
          (result (openui--runtime-check evaluator (unless (eq value :null) value)
-                                       (openui-param-schema param) context keep-null)))
+                                       (if component (openui--component-param-schema component param)
+                                         (openui-param-schema param))
+                                       context keep-null)))
     (cons (or (car result) (openui-param-default param)) (cdr result))))
 
 (defun openui--eval-component (evaluator expr context)
@@ -428,7 +432,7 @@ KEEP-NULL preserves explicit null entries in component arrays."
                              (or (eq (car arg) 'assign)
                                  (and (eq (car arg) 'ref) (openui--state-name-p (nth 1 arg))))))
                (result (if binding (cons (make-openui-binding :name (nth 1 arg)) nil)
-                         (openui--eval-parameter evaluator arg param child t)))
+                         (openui--eval-parameter evaluator arg param child t name)))
                (value (car result)))
           (when (and (not value) (openui-param-required param))
             (when (and (not (cdr result)) arg (not (memq (car arg) '(discard unknown))))

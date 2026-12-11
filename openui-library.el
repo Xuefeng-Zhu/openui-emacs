@@ -226,6 +226,18 @@ ORDER maps component, function, or action names to ordered parameter names."
       (setq openui--default-library
             (openui-library-load (expand-file-name "spec/library.json" openui--package-directory)))))
 
+(defun openui--component-param-schema (name param)
+  "Return the runtime schema for component NAME's PARAM.
+Cartesian charts also accept query rows through their Series slot."
+  (let ((schema (openui-param-schema param)))
+    (if (and (equal (openui-param-name param) "series")
+             (member name '("BarChart" "HorizontalBarChart" "LineChart" "AreaChart" "RadarChart"))
+             (equal (openui--ref-name (openui--get schema "items")) "Series"))
+        (openui-object "type" "array" "anyOf"
+                       (vector schema (openui-object "type" "array" "items"
+                                                     (openui-object "type" "array"))))
+      schema)))
+
 (defun openui--options (schema)
   "Return alternate rules for SCHEMA."
   (or (openui--get schema "anyOf") (openui--get schema "oneOf")))

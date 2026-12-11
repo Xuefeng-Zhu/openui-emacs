@@ -408,7 +408,9 @@ for arguments when COMPONENT is non-nil."
             (when (or (not default) (and action arg)) (setq failed t)))
           (setq arg (and default (list 'literal default))))
          (t
-          (let ((checked (openui--static-check arg (openui-param-schema param) name path signature)))
+          (let* ((schema (if component (openui--component-param-schema name param)
+                           (openui-param-schema param)))
+                 (checked (openui--static-check arg schema name path signature)))
             (setq arg (car checked))
             (when (and action (cdr checked)) (setq failed t))
             (when (memq (car arg) '(discard unknown))

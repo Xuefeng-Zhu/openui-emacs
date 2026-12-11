@@ -271,7 +271,7 @@
 
 (ert-deftest openui-view-chart-terminal-and-svg-dom ()
   (let* ((source (concat "root = LineChart([\"Mon\", \"Tue\", \"Wed\"], "
-                         "[Series(\"Sales\", [0, 1, 2])], null, \"Days\", \"Sales\")"))
+                         "[Series(\"Sales\", [0, 1, 2])], \"linear\", \"Days\", \"Sales\")"))
          svg)
     (cl-letf (((symbol-function 'display-graphic-p) #'ignore)
               ((symbol-function 'char-displayable-p) (lambda (&rest _) t)))
@@ -319,6 +319,21 @@
   (openui-render-test--view
       "root = HorizontalBarChart([\"Week\"], [Series(\"A\", [4]), Series(\"B\", [-3])], \"stacked\")"
     (openui-render-test--search "A: 4  B: -3")))
+
+(ert-deftest openui-view-charts-keep-null-gaps-and-query-columns ()
+  (dolist (kind '("BarChart" "HorizontalBarChart" "LineChart" "AreaChart" "RadarChart"))
+    (openui-render-test--view
+        (format "root = %s([\"Day\", \"Sales\"], [[\"Mon\", 0], [\"Tue\", null], [\"Wed\", \"4\"]])" kind)
+      (let ((description (get-text-property (point-min) 'openui-description)))
+        (should (string-match-p "Mon 0.*Tue No data.*Wed 4" description)))))
+  (let (svg)
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+              ((symbol-function 'svg-image) (lambda (dom &rest _) (setq svg dom) '(image :type svg))))
+      (openui-render-test--view
+          "root = LineChart([\"A\",\"B\",\"C\"], [Series(\"Sales\", [0, null, 2])], \"linear\")"
+        (should (= (length (dom-by-tag svg 'circle)) 2))
+        (should (= (length (dom-by-tag svg 'polyline)) 2))
+        (should (string-match-p "B No data" (dom-attr svg 'aria-label)))))))
 
 (ert-deftest openui-view-graphic-image-keeps-description ()
   (let (source)
