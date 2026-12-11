@@ -7,7 +7,7 @@
 
 (require 'ert)
 (require 'openui-chat)
-(require 'openui-llm-test)
+(require 'openui-llm-test "tests/openui-llm-test")
 
 (defun openui-chat-test--delta (request text)
   "Deliver TEXT to REQUEST as an SSE completion event."
