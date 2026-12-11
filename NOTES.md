@@ -282,6 +282,10 @@ Nested binders shadow the outer binder within the inner template. In the
 shadowing regression Emacs returns 16, while upstream's substitution yields
 7 for bare binders and 15 for quoted binders.
 
+Double-quoted strings keep raw escape text when JSON decoding fails. A
+mounted view matches the pinned lexer at every boundary of `\u1234`,
+including `\u12` and the decoded character once all four digits arrive.
+
 Streaming withholds unfinished state tokens from auto-declaration. A mounted
 regression compares both final state and the emitted form snapshot with batch.
 State defaults with host calls evaluate to null, and malformed headers are

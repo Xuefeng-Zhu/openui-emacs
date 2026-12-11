@@ -89,6 +89,27 @@
     (should (search-forward text nil t))
     (match-beginning 0)))
 
+(ert-deftest openui-view-stream-keeps-undecodable-unicode-escape-visible ()
+  ;; Each prefix matches the pinned upstream double-quoted lexer.
+  (let* ((parser (openui-parser-create))
+         (runtime (openui-runtime-create))
+         (buffer (openui-view-mount runtime)))
+    (unwind-protect
+        (with-current-buffer buffer
+          (openui-runtime-load runtime (openui-parser-push parser "root = TextContent(\"Code "))
+          (openui-render-test--search "Code")
+          (cl-loop for chunk across "\\u1234"
+                   for text in '("\\" "\\u" "\\u1" "\\u12" "\\u123" "ሴ")
+                   do (openui-runtime-load runtime (openui-parser-push parser (char-to-string chunk)))
+                   do (should (equal (string-trim (buffer-string)) (concat "Code " text))))
+          (openui-runtime-load runtime (openui-parser-push parser "\")"))
+          (openui-runtime-load runtime (openui-parser-finish parser))
+          (should (equal (string-trim (buffer-string)) "Code ሴ"))
+          (openui-runtime-load runtime "root = TextContent(\"Code \\u12x4\")")
+          (should (equal (string-trim (buffer-string)) "Code \\u12x4")))
+      (kill-buffer buffer)
+      (openui-runtime-close runtime))))
+
 (defun openui-render-test--press (text)
   "Activate the control labelled TEXT through the view's command."
   (openui-view-activate (openui-render-test--search text)))
