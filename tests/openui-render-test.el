@@ -132,7 +132,7 @@
            (widget (openui-render-test--field "email"))
            (position (widget-field-start widget)))
       (add-hook 'openui-to-assistant-functions (lambda (event) (push event events)) nil t)
-      (should (equal (widget-get widget :help-echo) "Address"))
+      (should (equal (widget-get widget :help-echo) "Address (Email), email"))
       (should (eq (key-binding (kbd "TAB")) #'openui-view-next-control))
       (openui-view-next-control)
       (should (= (point) position))

@@ -115,10 +115,14 @@ display width when used in an aligned column."
          (date (equal (openui-element-type openui-render--element) "DatePicker"))
          (range (and date (equal (openui-render--prop "mode") "range")))
          (value (openui-render--read-field))
+         (placeholder (openui-render--prop "placeholder"))
+         (type (openui-render--prop "type"))
+         (rows (openui-render--prop "rows"))
          (help (cond (range (format "%s (YYYY-MM-DD / YYYY-MM-DD)" label))
                      (date (format "%s (YYYY-MM-DD)" label))
+                     ((and placeholder (not (equal placeholder label))) (format "%s (%s)" label placeholder))
                      (t label))))
-    (openui-render--insert (concat help " ") 'openui-heading)
+    (openui-render--insert (concat (if date help label) " ") 'openui-heading)
     (openui-render--editable 'value
                              (if (hash-table-p value)
                                  (mapconcat (lambda (key) (openui-render--text (gethash key value)))
@@ -126,8 +130,14 @@ display width when used in an aligned column."
                                value)
                              (list (if range #'openui-render--write-date-range #'openui-render--write)
                                    openui-render--id)
-                             help (equal (openui-render--prop "type") "password"))
-    (openui-render--end-line)))
+                             (if (member type '("email" "url" "number"))
+                                 (format "%s, %s" help type) help)
+                             (equal type "password"))
+    (openui-render--end-line)
+    (when (and (numberp rows) (< 1 rows 1.0e+INF))
+      (insert (make-string (max 0 (- (min (truncate rows) 40)
+                                     (length (split-string (openui-render--text value) "\n"))))
+                           ?\n)))))
 
 (defun openui-render--write-date-range (id value)
   "Write a date range entered as VALUE for field ID."
@@ -155,7 +165,9 @@ display width when used in an aligned column."
          (current (or (car (rassoc value choices)) (openui-render--prop "placeholder") "Choose")))
     (openui-render--insert (concat label " ") 'openui-heading)
     (openui-render-button (format "[%s]" current)
-                          (list #'openui-render--choose openui-render--id label choices) label)
+                          (list #'openui-render--choose openui-render--id label choices) label
+                          (when-let ((size (openui-render--size-face (openui-render--prop "size"))))
+                            (list 'button size)))
     (openui-render--end-line)))
 
 (defun openui-render--change-selection (id key multiple object)
@@ -192,7 +204,8 @@ display width when used in an aligned column."
                                ((vectorp current) (seq-contains-p current key))
                                (t (equal key current))))
                (mark (if multiple (if selected "[x]" "[ ]") (if selected "(*)" "( )")))
-               (label (format "%s %s" mark title)))
+               (icon (openui--get (openui-render--props (gethash "icon" props)) "name"))
+               (label (if icon (format "%s %s (%s)" mark title icon) (format "%s %s" mark title))))
           (if (eq (gethash "disabled" props) t)
               (openui-render--insert (concat label " (disabled)") 'openui-muted)
             (openui-render-button label (list #'openui-render--change-selection

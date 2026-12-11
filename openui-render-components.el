@@ -165,12 +165,17 @@ Refresh SECTION if the image belongs to an embedded view."
       (ignore-errors (create-image (base64-decode-string (match-string 1 source)) nil t)))
      (t (ignore-errors (create-image source))))))
 
-(defun openui-render--insert-image (alt source)
-  "Draw an image from SOURCE with ALT as its text description."
+(defun openui-render--insert-image (alt source &optional size)
+  "Draw an image from SOURCE with ALT as its text description.
+Constrain its display to SIZE pixels when provided."
   (when (or alt source)
     (let* ((alt (if (and (stringp alt) (not (string-empty-p alt))) (openui-render--one-line alt) "Image"))
            (description (format "[Image: %s]" alt))
            (image (openui-render--image-object source)))
+      (when (and image (numberp size) (< 0 size 1.0e+INF))
+        (setq image (copy-sequence image))
+        (setf (image-property image :max-width) size
+              (image-property image :max-height) size))
       (insert (propertize description 'face 'openui-image 'help-echo alt
                           'openui-description alt 'display image))
       (openui-render--end-line))))
@@ -226,6 +231,12 @@ Refresh SECTION if the image belongs to an embedded view."
   "Draw a group of action buttons."
   (openui-render--flow (openui-render--prop "buttons")
                        (not (equal (openui-render--prop "direction") "column")) ""))
+
+(defun openui-render--switch-group ()
+  "Draw a switch group with its container variant."
+  (let ((variant (openui-render--prop "variant")))
+    (openui-render--box #'openui-render--input (not (member variant '("card" "sunk")))
+                        (equal variant "sunk"))))
 
 (defun openui-render--tabs ()
   "Draw tab triggers and the selected panel."
@@ -303,7 +314,10 @@ Refresh SECTION if the image belongs to an embedded view."
           (openui-render-button "[Next]" (list #'openui-render--local-set openui-render--id
                                                (nth (mod (1+ index) count) keys)) "Next slide")
           (insert "\n"))
-        (openui-render--indent (aref slides index))))))
+        (if-let ((variant (openui-render--prop "variant")))
+            (openui-render--box (lambda () (openui-render--indent (aref slides index)))
+                                nil (equal variant "sunk"))
+          (openui-render--indent (aref slides index)))))))
 
 (defun openui-render--steps ()
   "Draw the numbered stages of a procedure."
@@ -368,8 +382,18 @@ Refresh SECTION if the image belongs to an embedded view."
 
 (defun openui-render--media-text ()
   "Draw a titled icon or image with its subtitle."
-  (openui-render--children "icon")
-  (openui-render--image)
+  (let ((openui-render--inline (equal (openui-render--prop "layout") "horizontal"))
+        (icon (openui-render--props (openui-render--prop "icon"))))
+    (when icon
+      (openui-render-line
+       (format "[%s]" (openui--get icon "name"))
+       (delq nil (list (pcase (openui-render--prop "iconVariant")
+                         ("success" 'openui-success) ("warning" 'openui-notice)
+                         ("danger" 'openui-error) ("info" 'openui-heading)
+                         ((or "filled" "inverted") 'openui-selected) (_ 'openui-muted))
+                       (openui-render--size-face (openui-render--prop "iconSize"))))))
+    (openui-render--insert-image (openui-render--prop "alt") (openui-render--prop "src")
+                                 (openui-render--prop "imageSize")))
   (openui-render-line (openui-render--prop "title")
                       (if (eq (openui-render--prop "bold") t) 'bold 'openui-heading))
   (openui-render-line (openui-render--prop "subtitle") 'openui-muted))
@@ -446,7 +470,8 @@ Refresh SECTION if the image belongs to an embedded view."
     (openui-render--form-control "FormControl")
     ((lambda () (openui-render-line (openui-render--prop "text") 'openui-heading)) "Label")
     (openui-render--input "Input" "TextArea" "Select" "DatePicker" "Slider" "CheckBoxGroup"
-                          "RadioGroup" "SwitchGroup" "Chips" "OptionCards")
+                          "RadioGroup" "Chips" "OptionCards")
+    (openui-render--switch-group "SwitchGroup")
     (openui-render--option "SelectItem" "CheckBoxItem" "RadioItem" "SwitchItem" "ChipItem" "OptionCard")
     (openui-render--button "Button" "IconButton" "FollowUpItem")
     (openui-render--buttons "Buttons")
