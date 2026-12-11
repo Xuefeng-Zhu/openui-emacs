@@ -1,0 +1,29 @@
+: OpenUI offline completion recording
+
+data: {"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"root = Stack([title, tabs])\n"},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"title = TextContent(\"Caf"},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"é orders\", \"large-heavy\")\n"},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"tabs = Tabs([chartTab, tableTab])\n"},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"chartTab = TabItem(\"chart\", \"Chart\", [chart])\n"},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"chart = BarChart(days, [series])\n"},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"days = [\"Mon\", \"Tue\", \"Wed\"]\nseries = Series(\"Orders\", counts)\n"},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"counts = [12, 17, 14]\n"},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"tableTab = TabItem(\"table\", \"Table\", [table])\n"},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"table = Table([Col(\"Day\", days), Col(\"Orders\", counts, \"number\")])\n"},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: [DONE]
+
+: End of recording

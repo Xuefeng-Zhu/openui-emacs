@@ -22,6 +22,10 @@
 
 (autoload 'openui-chat "openui-chat" "Open a native OpenUI conversation." t)
 
+(autoload 'openui-chat-offline
+  (expand-file-name "examples/chat-offline" openui--package-directory)
+  "Replay a recorded completion in an OpenUI chat." t)
+
 (autoload 'openui-demo (expand-file-name "examples/demo" openui--package-directory)
   "Replay a bundled OpenUI response into an interactive view." t)
 

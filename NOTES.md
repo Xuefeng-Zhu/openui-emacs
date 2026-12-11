@@ -1,8 +1,8 @@
 # OpenUI for Emacs
 
-OpenUI for Emacs implements the OpenUI Lang 1.0 core and renders its bundled
-component library in native buffers. It requires Emacs 29.1 or later and uses
-built-in libraries.
+OpenUI for Emacs implements OpenUI Lang 1.0, renders its component library
+in native buffers, and streams conversations from OpenAI-compatible
+completions. It requires Emacs 29.1 or later and uses built-in Lisp libraries.
 
 ## Install and run
 
@@ -124,6 +124,108 @@ components with `openui-render-child`, or insert an interactive button with
   (pop-to-buffer (openui-view-mount runtime)))
 ```
 
+## Chat
+
+Load `openui-chat`, then evaluate the following or set the same options
+with `M-x customize-group RET openui RET`.
+
+```elisp
+(setq openui-llm-base-url "https://api.tokenfactory.nebius.com/v1"
+      openui-llm-model "Qwen/Qwen3-30B-A3B-Instruct-2507")
+```
+
+The base URL ends before `/chat/completions`. By default, the client
+looks up the API key by host using Auth Source. For example, add this
+entry to an Auth Source file and replace the placeholder with your key.
+
+```text
+machine api.tokenfactory.nebius.com login openui password YOUR_API_KEY
+```
+
+Set `openui-llm-api-key` to a zero-argument function to read the secret from
+another store. Set it to nil for an unauthenticated local server. The
+client prefers an asynchronous `curl` process and uses Emacs' asynchronous
+URL library when curl is unavailable. Set `openui-llm-transport` to `url`
+to select the built-in transport explicitly.
+
+Run `M-x openui-chat` and enter a prompt. **RET** or **C-c C-c** sends it.
+**C-j** inserts a newline. Use **TAB** and **S-TAB** for controls and **M->**
+to return to the composer. **C-g** cancels the current response. If it
+fails, activate **Retry** or press **C-c C-r**. Each reply keeps its own
+native controls and displays any parser diagnostics beneath the rendered
+UI. **C-c C-s** shows the raw assistant source at point, and **C-c C-w**
+copies it. From the composer, these commands use the latest reply.
+
+Buttons that invoke `@ToAssistant` send their label or message along with
+the current form state and optional action context. Clickable
+`FollowUpBlock` suggestions start another turn in the same conversation.
+
+### Host tools
+
+To give new chats a local `read_notes` tool, register an implementation
+and describe its result shape for the model.
+
+```elisp
+(setq openui-chat-tools
+      (openui-object
+       "read_notes"
+       (lambda (_args) (openui-object "notes" ["First note" "Second note"])))
+      openui-chat-tool-specs
+      (list
+       (openui-object
+        "name" "read_notes"
+        "description" "Read the available notes."
+        "inputSchema" (openui-object "type" "object")
+        "outputSchema"
+        (openui-object
+         "type" "object"
+         "required" ["notes"]
+         "properties" (openui-object
+                       "notes" (openui-object "type" "array"
+                                              "items" (openui-object "type" "string")))))))
+```
+
+For asynchronous tools, set `openui-chat-tools` to a function of
+`(name args resolve reject)`. It may return a cancellation function.
+Queries run once the response finishes, and mutations execute through
+rendered actions such as `@Run(save)`. The runtime owns tool retries
+and refreshes.
+
+### Editing a live view
+
+Enable patches for new chats with `(setq openui-chat-edit-mode t)`.
+Once a reply has rendered, a follow-up includes the current program and
+requests changed statements. When the patch finishes, the chat merges it
+into the existing reply and provides a link back to that view. The view
+retains surviving widgets, panel selection, and user-entered values. The
+patch message keeps its own raw source and diagnostics.
+
+### Offline replay
+
+Run `M-x openui-chat-offline` after loading `openui`. The **Offline replay**
+header identifies the example as the bundled SSE recording. It runs
+through the same SSE decoder, parser, runtime, and chat renderer. Use
+**TAB** and **RET** to switch between the chart and table in the reply.
+
+To print the finished transcript in batch Emacs, run this from the checkout.
+
+```sh
+emacs -Q --batch -L . -l examples/chat-offline.el -f openui-chat-offline
+```
+
+### System prompts
+
+`openui-prompt-generate` builds the system prompt from the chat's active
+library. Components registered with `openui-define-component` appear with
+their positional parameters and any schema description. The prompt follows
+the upstream section order and includes bundled component groups, examples,
+and applicable rules. Emacs uses shorter instructional text, enables
+bindings and built-in functions in every chat, and teaches queries and
+mutations when the host configures tools. Emacs requests OpenUI source
+directly from the completion endpoint. The default-library golden test
+checks all 84 component lines against lang-core's generated prompt. It
+accounts for the bundled schema's nullable `Series` values.
+
 ## Verification
 
 Run `make test`, `make compile`, and `make checkdoc`, or run their Emacs
@@ -133,8 +235,9 @@ rules, the parser's diagnostic codes, action dispatch, and tool retries.
 Renderer tests exercise native controls, streaming identity, image
 descriptions, terminal charts, and the generated SVG DOM. The offline demo
 was also exercised in a terminal with forward and backward keyboard
-navigation, field edits, and form submission. The conformance
-runner verifies vendored fixture paths and bytes when the upstream sibling
+navigation, field edits, and form submission. Phase 3 tests exercise
+bytewise SSE decoding, loopback HTTP streaming through both transports,
+and interactions in the live chat. The conformance runner verifies vendored fixture paths and bytes when the upstream sibling
 checkout is present. [Makefile](Makefile), [Fixture MIT notice](tests/fixtures/LICENSE).
 
 | Suite | Passing |
@@ -142,10 +245,5 @@ checkout is present. [Makefile](Makefile), [Fixture MIT notice](tests/fixtures/L
 | OpenUI Lang 1.0 Level 1 programs | 59 / 59 |
 | OpenUI Lang 1.0 Level 2 headless interactions | 12 / 12 |
 | Streaming fixtures across 410 chunkings | 4 / 4 |
-| ERT tests | 48 / 48 |
+| ERT tests | 58 / 58 |
 | Upstream fixture paths and bytes | 144 / 144 |
-
-## Remaining integration
-
-`openui-llm.el` and `openui-chat.el` are stubs for the OpenAI-compatible SSE
-transport and interactive chat workflow. The Phase 2 demo runs offline.
