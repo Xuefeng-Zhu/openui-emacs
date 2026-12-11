@@ -528,6 +528,19 @@ tbl = Table([Col(\"Title\", tickets.rows.title), Col(\"Priority\", tickets.rows.
       (kill-buffer buffer)
       (openui-runtime-close runtime))))
 
+(ert-deftest openui-view-loose-equality-compares-array-and-object-identity ()
+  (dolist (case '(("[] == []" . "false") ("[] != []" . "true")
+                  ("[1] == [1]" . "false") ("{} == {}" . "false")
+                  ("$object == $object" . "true") ("$items == $items" . "true")
+                  ("$empty == alias" . "true") ("$empty == []" . "false")
+                  ("$items[0] == $items[0]" . "true")
+                  ("$items[0] == $items[1]" . "false") ("[] == 0" . "true")))
+    (ert-info ((car case))
+      (openui-render-test--view
+          (concat "root = TextContent(\"\" + (" (car case) "))\n"
+                  "$object = {}\n$items = [[], []]\n$empty = []\nalias = $empty")
+        (should (equal (string-trim (buffer-string)) (cdr case)))))))
+
 (ert-deftest openui-view-actions-and-inline-validation ()
   (openui-render-test--view
       (concat "root = Form(\"contact\", Buttons([send, link]), [FormControl(\"Address\", email, \"Hint\")])\n"

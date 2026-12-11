@@ -113,11 +113,13 @@
   "Return non-nil if VALUE has an object identity for loose equality."
   (or (vectorp value) (hash-table-p value) (recordp value)))
 
-(defun openui--loosely-equal-p (left right)
-  "Compare LEFT and RIGHT using ECMAScript loose equality."
+(defun openui--loosely-equal-p (left right &optional same-empty-array)
+  "Compare LEFT and RIGHT using ECMAScript loose equality.
+SAME-EMPTY-ARRAY identifies a shared reference to an empty vector."
   (let ((left (or left :null)) (right (or right :null)))
     (cond
      ((and (numberp left) (numberp right)) (= (float left) (float right)))
+     ((and (eq left right) (vectorp left) (zerop (length left))) same-empty-array)
      ((eq left right) t)
      ((or (eq left :null) (eq right :null)) nil)
      ((and (stringp left) (stringp right)) (string= left right))
@@ -132,11 +134,12 @@
      ((and (openui--object-like-p right) (or (numberp left) (stringp left)))
       (openui--loosely-equal-p left (openui--string right))))))
 
-(defun openui--binary (op left right)
-  "Apply binary OP to LEFT and RIGHT."
+(defun openui--binary (op left right &optional same-empty-array)
+  "Apply binary OP to LEFT and RIGHT.
+SAME-EMPTY-ARRAY identifies a shared reference to an empty vector."
   (cond
-   ((equal op "==") (openui--boolean (openui--loosely-equal-p left right)))
-   ((equal op "!=") (openui--boolean (not (openui--loosely-equal-p left right))))
+   ((equal op "==") (openui--boolean (openui--loosely-equal-p left right same-empty-array)))
+   ((equal op "!=") (openui--boolean (not (openui--loosely-equal-p left right same-empty-array))))
    ((and (equal op "+") (or (stringp left) (stringp right)))
     (concat (openui--string left) (openui--string right)))
    (t
@@ -353,6 +356,22 @@
                 (setq value (openui--value evaluator expr child)))))))))
     value))
 
+(defun openui--reference-path (evaluator expr context)
+  "Identify the reference read by EXPR in CONTEXT using EVALUATOR.
+Emacs uses one empty vector, so its identity comes from the reference."
+  (pcase (car expr)
+    ('ref (let ((name (nth 1 expr))
+                (statements (openui-program-statements (openui--evaluator-program evaluator))))
+            (while (and (not (assoc name (openui--context-locals context)))
+                        (not (openui--state-name-p name))
+                        (let ((target (gethash name statements)))
+                          (and target (eq (car (openui-statement-value target)) 'ref)
+                               (setq name (nth 1 (openui-statement-value target)))))))
+            (list name)))
+    ('access (when (eq (car (nth 2 expr)) 'literal)
+               (when-let* ((parent (openui--reference-path evaluator (nth 1 expr) context)))
+                 (cons (nth 1 (nth 2 expr)) parent))))))
+
 (defun openui--eval (evaluator expr context)
   "Evaluate the compiled EXPR in CONTEXT using EVALUATOR."
   (cl-labels ((value (form) (openui--value evaluator form context)))
@@ -381,7 +400,13 @@
                  (pcase op
                    ("&&" (or (if (openui--truthy-p left) (value (nth 3 expr)) left) :null))
                    ("||" (or (if (openui--truthy-p left) left (value (nth 3 expr))) :null))
-                   (_ (openui--binary op left (value (nth 3 expr)))))))
+                   (_ (let* ((right (value (nth 3 expr)))
+                             (path (and (member op '("==" "!=")) (eq left right)
+                                        (vectorp left) (zerop (length left))
+                                        (openui--reference-path evaluator (nth 2 expr) context))))
+                        (openui--binary op left right
+                                        (and path (equal path (openui--reference-path
+                                                               evaluator (nth 3 expr) context)))))))))
       ('component (openui--eval-component evaluator expr context))
       ('call (openui--eval-call evaluator expr context)))))
 
