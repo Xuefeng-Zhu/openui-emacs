@@ -299,4 +299,24 @@ queries share requests and results, including during refresh and retry. Pass
 `(openui-mcp-tool-provider client)` as the runtime's `:provider` to adapt an
 MCP callTool callback and decode its result envelope.
 
-The forward-reference per-delta performance work remains open.
+### Mounted streaming benchmark
+
+Run `make compile` followed by
+`emacs -Q --batch -L . -l scripts/bench-stream.el`. The benchmark mounts a
+Stack of forward references and times one TextContent definition per chunk.
+Times exclude the first root chunk and screen painting. Late p95 covers the
+last quarter of chunks. These single-run measurements use Emacs 30.1.
+
+| Revision | Children | Total ms | Median ms | P95 ms | Late p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| r2 public package, judging report | 100 | 616 | 5 | 13 | |
+| r2 public package, judging report | 300 | 4,386 | 12 | 31 | |
+| Local baseline `0094510` | 100 | 390.3 | 3.19 | 8.53 | 13.03 |
+| Local baseline `0094510` | 300 | 2,837.4 | 7.56 | 20.76 | 36.29 |
+| Reuse decoded and prepared prefix | 100 | 319.0 | 2.56 | 6.47 | 8.83 |
+| Reuse decoded and prepared prefix | 300 | 2,234.1 | 6.35 | 13.85 | 30.37 |
+
+With prefix reuse the parser decoded and prepared 4,086 and 12,886 bytes,
+respectively, one pass over each plain stream. A late fence, marker, comment,
+or multiline string falls back to full preparation. The statement scan still
+checks for ternary continuations at the cached boundary.

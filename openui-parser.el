@@ -21,7 +21,8 @@
 
 (cl-defstruct (openui-parser (:constructor openui--make-parser))
   "Streaming parser with a reusable cache of complete statements."
-  library bytes prefix statements order compiled finished)
+  library bytes prefix statements order compiled finished
+  (decoded "") (decoded-bytes 0) (prepared-bytes 0) (plain-prefix "") (plain-tail ""))
 
 (cl-defstruct openui--reader
   "Expression parser over a vector of tokens."
@@ -606,10 +607,41 @@ UNFINISHED-STATE pairs a pending statement with its trailing state token."
                        :bytes "" :prefix "" :statements (openui-object)
                        :compiled (make-hash-table :test #'eq :weakness 'key)))
 
+(defun openui--parser-prepare (parser final)
+  "Decode new bytes and prepare the source of PARSER for scanning.
+Use FINAL when deciding whether to expose a partial byte or marker."
+  (let* ((bytes (openui-parser-bytes parser))
+         (start (openui-parser-decoded-bytes parser))
+         (end (openui--utf8-prefix-end bytes final))
+         (delta (decode-coding-string (substring bytes start end) 'utf-8-unix))
+         (decoded (concat (openui-parser-decoded parser) delta))
+         (prefix (openui-parser-plain-prefix parser)))
+    (setf (openui-parser-decoded parser) decoded
+          (openui-parser-decoded-bytes parser) end)
+    (catch 'prepared
+      (when prefix
+        (let ((text (concat (openui-parser-plain-tail parser) delta)))
+          (cl-incf (openui-parser-prepared-bytes parser) (string-bytes text))
+          ;; A fence, marker, comment, or multiline string needs full preparation.
+          (unless (or (string-match-p "[`#]\\|//\\|]]>\\|\\(?:\\`\\|\n\\)]]?\r?\\'" text)
+                      (seq-some (lambda (line)
+                                  (and (string-suffix-p "\n" line)
+                                       (openui--fence-quote line nil t t)))
+                                (openui--lines text)))
+            (when (string-empty-p prefix)
+              (setq text (string-trim-left text "[ \t\r\n]+")))
+            (let ((end (1+ (or (cl-position ?\n text :from-end t) -1))))
+              (setf (openui-parser-plain-prefix parser) (concat prefix (substring text 0 end))
+                    (openui-parser-plain-tail parser) (substring text end)))
+            (throw 'prepared (concat prefix text))))
+        (setf (openui-parser-plain-prefix parser) nil))
+      (cl-incf (openui-parser-prepared-bytes parser) (string-bytes decoded))
+      (openui--prepare-source decoded final))))
+
 (defun openui--parser-update (parser final)
   "Update PARSER, treating the pending statement as complete when FINAL."
-  (let* ((decoded (openui--decode-source (openui-parser-bytes parser) final))
-         (source (openui--prepare-source decoded final))
+  (let* ((source (openui--parser-prepare parser final))
+         (decoded (openui-parser-decoded parser))
          (prefix (openui-parser-prefix parser)))
     (unless (and (string-prefix-p prefix source)
                  (or (string-empty-p prefix)
@@ -654,8 +686,8 @@ FINAL is non-nil after the host ends the stream."
   "Encode multibyte SOURCE as UTF-8 and preserve raw byte strings."
   (if (multibyte-string-p source) (encode-coding-string source 'utf-8-unix) source))
 
-(defun openui--decode-source (bytes final)
-  "Decode UTF-8 BYTES, withholding a trailing partial character until FINAL."
+(defun openui--utf8-prefix-end (bytes final)
+  "Find the end of UTF-8 BYTES, withholding a partial character until FINAL."
   (let ((end (length bytes)))
     (unless (or final (zerop end))
       (let ((lead (1- end)))
@@ -668,7 +700,11 @@ FINAL is non-nil after the host ends the stream."
                             ((<= #xf0 byte #xf4) 4)
                             (t 1))))
           (when (< (- end lead) width) (setq end lead)))))
-    (decode-coding-string (substring bytes 0 end) 'utf-8-unix)))
+    end))
+
+(defun openui--decode-source (bytes final)
+  "Decode UTF-8 BYTES, withholding a trailing partial character until FINAL."
+  (decode-coding-string (substring bytes 0 (openui--utf8-prefix-end bytes final)) 'utf-8-unix))
 
 (defun openui-parser-push (parser chunk)
   "Append CHUNK to PARSER and return a provisional program.
@@ -676,6 +712,9 @@ CHUNK may be decoded Emacs text or unibyte UTF-8 data.  The first push
 after finishing starts a new stream."
   (when (openui-parser-finished parser)
     (setf (openui-parser-bytes parser) "" (openui-parser-prefix parser) ""
+          (openui-parser-decoded parser) "" (openui-parser-decoded-bytes parser) 0
+          (openui-parser-prepared-bytes parser) 0
+          (openui-parser-plain-prefix parser) "" (openui-parser-plain-tail parser) ""
           (openui-parser-order parser) nil (openui-parser-statements parser) (openui-object)
           (openui-parser-finished parser) nil))
   (setf (openui-parser-bytes parser)

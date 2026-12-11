@@ -56,8 +56,9 @@
       (setcar parts (replace-regexp-in-string "\r?\n\\'" "" (car parts))))
     (apply #'concat (nreverse parts))))
 
-(defun openui--fence-quote (line quote allow)
-  "Read string state after LINE given QUOTE, allowing entry when ALLOW."
+(defun openui--fence-quote (line quote allow &optional keep-single)
+  "Read string state after LINE given QUOTE, allowing entry when ALLOW.
+Report an open single quote too when KEEP-SINGLE is non-nil."
   (when (or quote allow)
     (let ((at 0))
       (while (< at (length line))
@@ -70,7 +71,7 @@
                 (and (eq char ?/) (< (1+ at) (length line)) (eq (aref line (1+ at)) ?/)))
             (setq at (length line)))))
         (cl-incf at))
-      (and (eq quote ?\") quote))))
+      (and (or keep-single (eq quote ?\")) quote))))
 
 (defun openui--strip-comments (source)
   "Remove comments outside strings in SOURCE."
