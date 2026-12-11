@@ -35,7 +35,9 @@ jobs:
           test -d ../openui/spec/fixtures/1.0
           make test
       - name: Strict byte compilation
-        run: make compile
+        run: |
+          rm -f *.elc
+          emacs -Q --batch -L . --eval '(setq byte-compile-error-on-warn t)' -f batch-byte-compile openui*.el
       - name: Checkdoc
         run: make checkdoc
       - name: Package lint

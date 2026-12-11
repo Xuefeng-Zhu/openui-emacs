@@ -100,7 +100,8 @@ emacs -Q --batch -L . -l tests/openui-test.el -l tests/openui-render-test.el \
   -l tests/openui-prompt-test.el -l tests/openui-llm-test.el \
   -l tests/openui-chat-test.el -f ert-run-tests-batch-and-exit
 emacs -Q --batch -L . -l tests/openui-conformance.el -f openui-conformance-run
-emacs -Q --batch -L . --eval '(setq byte-compile-error-on-warn t load-prefer-newer t)' \
+rm -f *.elc
+emacs -Q --batch -L . --eval '(setq byte-compile-error-on-warn t)' \
   -f batch-byte-compile openui*.el
 emacs -Q --batch -L . -l tests/openui-checkdoc.el -- openui*.el tests/*.el examples/*.el
 ```

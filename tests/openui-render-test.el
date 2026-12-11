@@ -8,6 +8,27 @@
 (require 'ert)
 (require 'openui)
 
+(defconst openui-render-test--directory
+  (file-name-directory (or load-file-name buffer-file-name))
+  "Directory containing the renderer tests.")
+
+(ert-deftest openui-view-strict-compile-from-source ()
+  (let* ((source (expand-file-name ".." openui-render-test--directory))
+         (files (file-expand-wildcards (expand-file-name "openui*.el" source) t))
+         (emacs (expand-file-name invocation-name invocation-directory)))
+    (dolist (order (list files (reverse files)))
+      (let ((default-directory (file-name-as-directory (make-temp-file "openui-compile-" t))))
+        (unwind-protect
+            (with-temp-buffer
+              (dolist (file files)
+                (copy-file file (file-name-nondirectory file)))
+              (let ((status
+                     (apply #'call-process emacs nil t nil "-Q" "--batch" "-L" "."
+                            "--eval" "(setq byte-compile-error-on-warn t)"
+                            "-f" "batch-byte-compile" (mapcar #'file-name-nondirectory order))))
+                (should (equal (list status (buffer-string)) '(0 "")))))
+          (delete-directory default-directory t))))))
+
 (defmacro openui-render-test--view (source &rest body)
   "Mount SOURCE and evaluate BODY in a native buffer with RUNTIME available."
   (declare (indent 1))

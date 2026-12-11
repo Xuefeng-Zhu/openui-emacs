@@ -6,6 +6,7 @@
 
 ;;; Code:
 
+(require 'image)
 (require 'openui-markdown)
 (require 'openui-render-chart)
 (require 'openui-render-table)
