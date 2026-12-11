@@ -115,6 +115,18 @@
       "root = Stack([TextContent(\"One\"), TextContent(\"Two\")], \"row\", \"xl\", null, \"end\")"
     (should (string-match-p "^ +One   Two$" (buffer-string)))))
 
+(ert-deftest openui-view-containers-align-columns-and-keep-row-widgets ()
+  (openui-render-test--view "root = Stack([TextContent(\"End\")], \"column\", null, \"end\")"
+    (let ((prefix (get-text-property (openui-render-test--search "End") 'line-prefix)))
+      (should (> (length prefix) 0))))
+  (openui-render-test--view
+      (concat "root = Stack([field, TextContent(\"Neighbor\")], \"row\", \"s\")\n"
+              "$value = \"initial\"\nfield = Input(\"name\", null, null, null, $value)")
+    (should (string-match-p "initial.*Neighbor" (buffer-string)))
+    (openui-view-edit-field (widget-field-start (openui-render-test--field "field")) "edited")
+    (should (string-match-p "edited.*Neighbor" (buffer-string)))
+    (should (equal (gethash "$value" (openui-runtime-state runtime)) "edited"))))
+
 (ert-deftest openui-view-text-content-renders-markdown-with-size ()
   (openui-render-test--view
       "root = TextContent(\"**Headline**\\n> A quote\\n1. ~~Old~~ <https://example.org>\", \"large-heavy\")"

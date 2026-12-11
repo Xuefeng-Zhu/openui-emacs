@@ -146,7 +146,7 @@ LIBRARY defaults to the bundled library.  Return NAME."
                                                        openui-render--table openui-render--container openui-render--card-block)))
                         (openui-program-final (openui-frame-program openui-render--frame)))))
          (previous (gethash openui-render--id openui-render--old-cache))
-         (entry (if (and previous (not (eq render 'openui-render--table))
+         (entry (if (and previous (not (memq render '(openui-render--table openui-render--container)))
                          (eq render (caar previous))
                          (openui-json-equal stamp (car previous)))
                     previous
