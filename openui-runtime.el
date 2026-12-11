@@ -698,14 +698,6 @@ Coalesce reentrant calls."
    ((vectorp root) (seq-doseq (item root) (openui-walk item visit form)))
    ((hash-table-p root) (maphash (lambda (_key value) (openui-walk value visit form)) root))))
 
-(defconst openui--field-types
-  '("Input" "TextArea" "Select" "DatePicker" "Slider" "CheckBoxGroup" "RadioGroup"
-    "SwitchGroup" "Chips" "OptionCards" "EditableTable")
-  "Built-in components with renderer-facing field semantics.")
-
-(defconst openui--button-types '("Button" "IconButton" "FollowUpItem")
-  "Built-in button components with a default action.")
-
 (defun openui--field-rules (type props)
   "Combine explicit rules in PROPS with the browser Input TYPE equivalents."
   (let* ((rules (gethash "rules" props))
@@ -722,7 +714,7 @@ Coalesce reentrant calls."
          (name (gethash "name" props))
          (value (or (gethash "value" props) (gethash "defaultValue" props)
                     (and (equal type "EditableTable") (gethash "data" props)))))
-    (when (and (stringp name) (member type openui--field-types))
+    (when (and (stringp name) (eq (openui--element-interaction element) 'field))
       (when (and (not value) (member type '("CheckBoxGroup" "SwitchGroup")))
         (let ((defaults (openui-object)))
           (seq-doseq (item (gethash "items" props))
@@ -882,7 +874,7 @@ A pending mutation pauses the plan.  A query refresh and a host event do not."
 
 (defun openui--button-validates-p (runtime element action)
   "Return non-nil if ELEMENT should validate before dispatching ACTION in RUNTIME."
-  (and (equal (openui-element-type element) "Button")
+  (and (eq (openui--element-interaction element) 'submit)
        (equal (gethash "variant" (openui-element-props element) "primary") "primary")
        (or (not (openui-action-p action))
            (seq-some
@@ -895,11 +887,15 @@ A pending mutation pauses the plan.  A query refresh and a host event do not."
                 (_ t)))
             (openui-action-steps action)))))
 
+(defun openui--button-p (element)
+  "Return non-nil if ELEMENT has a default button action."
+  (memq (openui--element-interaction element) '(button submit)))
+
 (defun openui-runtime-activate (runtime element &optional form done)
   "Activate the action on ELEMENT in FORM using RUNTIME and optional DONE callback."
   (let* ((props (openui-element-props element))
          (action (or (gethash "action" props) (gethash "share" props)
-                     (and (member (openui-element-type element) openui--button-types)
+                     (and (openui--button-p element)
                           (openui--single-action
                            "ToAssistant" (list (openui--string (or (gethash "label" props)
                                                                   (gethash "text" props)
@@ -916,8 +912,7 @@ A pending mutation pauses the plan.  A query refresh and a host event do not."
 
 (defun openui-runtime-click (runtime id &optional done)
   "Activate rendered button ID in RUNTIME and call DONE with the outcome."
-  (let ((match (openui-runtime-find runtime id (lambda (item) (member (openui-element-type item)
-                                                                     openui--button-types)))))
+  (let ((match (openui-runtime-find runtime id #'openui--button-p)))
     (unless match (error "No rendered button named %s" id))
     (openui-runtime-activate runtime (car match) (cdr match) done)))
 

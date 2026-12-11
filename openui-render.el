@@ -57,12 +57,14 @@ Functions run in the OpenUI view buffer."
 (defvar-local openui-view--modal-return nil)
 
 ;;;###autoload
-(defun openui-define-component (name props renderer &optional library)
+(defun openui-define-component (name props renderer &optional library interaction)
   "Register component NAME in LIBRARY with PROPS and RENDERER.
 PROPS is an object schema with ordered \"properties\" and optional
 \"required\" entries.  RENDERER is called with the evaluated props in a
 scratch buffer.  It may insert text or use the OpenUI rendering primitives.
-LIBRARY defaults to the bundled library.  Return NAME."
+LIBRARY defaults to the bundled library.  INTERACTION can be the symbol
+`field' to collect and validate a named field, `button' for a default
+action, or `submit' to also validate primary submissions.  Return NAME."
   (let* ((library (or library (openui-library-default)))
          (custom (or (gethash library openui-render--custom)
                      (puthash library (openui-object) openui-render--custom)))
@@ -76,11 +78,14 @@ LIBRARY defaults to the bundled library.  Return NAME."
       (error "Invalid or duplicate OpenUI component %s" name))
     (unless (and (hash-table-p (openui--get props "properties")) (functionp renderer))
       (error "OpenUI components require an object schema and a renderer"))
+    (unless (memq interaction '(nil field button submit))
+      (error "Invalid OpenUI interaction role %s" interaction))
     (let* ((signature (openui--signature props nil))
            (spec (copy-hash-table (openui-library-spec library)))
            (schema (copy-hash-table (gethash "schema" spec)))
            (entries (copy-hash-table (or (gethash "properties" schema) (openui-object))))
            (definitions (copy-hash-table (openui-library-definitions library))))
+      (setf (openui-signature-interaction signature) interaction)
       (puthash name signature components)
       (puthash name props definitions)
       (puthash name (openui-object "$ref" (concat "#/$defs/" name)) entries)

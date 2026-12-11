@@ -336,6 +336,39 @@ tbl = Table([Col(\"Title\", tickets.rows.title), Col(\"Priority\", tickets.rows.
       (dolist (buffer (list status-buffer plain-buffer)) (kill-buffer buffer))
       (dolist (runtime (list status-runtime plain-runtime)) (openui-runtime-close runtime)))))
 
+(ert-deftest openui-view-registered-field-participates-in-validation-and-events ()
+  (let* (event
+         (library (openui-library-load (expand-file-name "spec/library.json" openui--package-directory)))
+         (runtime (openui-runtime-create library :on-event (lambda (value) (setq event value))))
+         (buffer (openui-view-mount runtime)))
+    (unwind-protect
+        (with-current-buffer buffer
+          (openui-define-component
+           "BadgeField"
+           (openui-object "type" "object" "required" ["name"]
+                          "properties" (openui-object "name" (openui-object "type" "string")
+                                                      "rules" (openui-object "type" "object")))
+           (lambda (props)
+             (openui-render--editable 'value (openui-render--read-field)
+                                      (list #'openui-render--write openui-render--id)
+                                      (gethash "name" props)))
+           library 'field)
+          (openui-runtime-load
+           runtime (concat "root = Form(\"badge\", Buttons([Button(\"Send\")]), [entry])\n"
+                           "entry = BadgeField(\"badge_id\", {required: true})"))
+          (should-not openui-view--diagnostics)
+          (openui-render-test--press "[Send]")
+          (should-not event)
+          (should (equal (openui--get (gethash "badge" (openui-runtime-field-errors runtime)) "badge_id")
+                         "This field is required"))
+          (openui-view-edit-field (widget-field-start (openui-render-test--field "entry")) "42")
+          (openui-render-test--press "[Send]")
+          (should (openui-json-equal (openui--get (gethash "formState" event) "badge")
+                                     (openui-object "badge_id" (openui-object "value" "42"
+                                                                              "componentType" "badgefield")))))
+      (kill-buffer buffer)
+      (openui-runtime-close runtime))))
+
 (ert-deftest openui-view-layout-prose-images-and-sortable-table ()
   (let ((openui-ascii t))
     (openui-render-test--view

@@ -505,6 +505,7 @@ Use COMPONENT to select the schema for a component parameter."
             (throw 'openui-invalid-component nil))
           (when value (puthash key value props))))
       (make-openui-element :type name :props props :id id :statement statement
+                           :interaction (openui-signature-interaction signature)
                            :identity (cons id (reverse (openui--context-position context)))))))
 
 (defun openui--single-action (name args &optional params)

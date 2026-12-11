@@ -22,8 +22,8 @@
   root components functions actions definitions spec)
 
 (cl-defstruct openui-signature
-  "An ordered list of positional parameters and an optional return schema."
-  params returns)
+  "Positional parameters, optional return schema, and interaction metadata."
+  params returns interaction)
 
 (cl-defstruct openui-param
   "One named positional parameter."
@@ -31,7 +31,22 @@
 
 (cl-defstruct openui-element
   "A rendered component with source ID and per-occurrence identity."
-  type props id identity statement)
+  type props id identity statement interaction)
+
+(defconst openui--builtin-controls
+  '((openui-render--input field "Input" "TextArea" "Select" "DatePicker" "Slider"
+                         "CheckBoxGroup" "RadioGroup" "Chips" "OptionCards")
+    (openui-render--switch-group field "SwitchGroup")
+    (openui-render--editable-table field "EditableTable")
+    (openui-render--button submit "Button")
+    (openui-render--button button "IconButton" "FollowUpItem"))
+  "Native renderers and interaction roles for bundled controls.")
+
+(defun openui--element-interaction (element)
+  "Return the registered interaction role of ELEMENT."
+  (or (openui-element-interaction element)
+      (cadr (seq-find (lambda (entry) (member (openui-element-type element) (cddr entry)))
+                      openui--builtin-controls))))
 
 (cl-defstruct openui-binding
   "A reference to OpenUI state, pending while its name can still change."
