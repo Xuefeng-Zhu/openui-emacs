@@ -76,11 +76,16 @@ OpenUI looks up the API key by endpoint host. It uses asynchronous curl when ava
 
 ## Define a component
 
-Register a schema and a renderer with the runtime's library. The schema's property order determines the component's positional arguments and appears in the generated prompt.
+Load a separate LibrarySpec for each runtime that needs its own component registry. The schema's property order determines the component's positional arguments and appears in the generated prompt. In this example, only the status runtime can render `StatusBox`.
 
 ```elisp
 (require 'openui)
-(let ((runtime (openui-runtime-create)))
+(let* ((spec (expand-file-name "spec/library.json"
+                               (file-name-directory (locate-library "openui"))))
+       (status-library (openui-library-load spec))
+       (plain-library (openui-library-load spec))
+       (status-runtime (openui-runtime-create status-library))
+       (plain-runtime (openui-runtime-create plain-library)))
   (openui-define-component
    "StatusBox"
    (openui-object "type" "object"
@@ -88,12 +93,14 @@ Register a schema and a renderer with the runtime's library. The schema's proper
                   "required" ["label"])
    (lambda (props)
      (openui-render-line (gethash "label" props) 'openui-heading))
-   (openui-runtime-library runtime))
-  (openui-runtime-load runtime "root = StatusBox(\"Ready\")")
-  (pop-to-buffer (openui-view-mount runtime)))
+   status-library)
+  (openui-runtime-load status-runtime "root = StatusBox(\"Ready\")")
+  (openui-runtime-load plain-runtime "root = TextContent(\"Separate library\")")
+  (display-buffer (openui-view-mount plain-runtime))
+  (pop-to-buffer (openui-view-mount status-runtime)))
 ```
 
-A renderer can call `openui-render-child` for nested components and `openui-render-button` for native controls. Hosts can supply a tool provider for queries and mutations.
+A renderer can call `openui-render-child` for nested components and `openui-render-button` for native controls. Hosts can supply a tool provider for queries and mutations. [Host-tool recipe](NOTES.md#host-tools).
 
 ## Implemented
 

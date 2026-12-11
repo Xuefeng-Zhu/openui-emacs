@@ -301,6 +301,41 @@ tbl = Table([Col(\"Title\", tickets.rows.title), Col(\"Priority\", tickets.rows.
     (dolist (name known)
       (should (functionp (gethash name openui-render--builtins))))))
 
+(ert-deftest openui-view-private-component-registries-are-isolated ()
+  (let* ((spec (expand-file-name "spec/library.json"
+                                 (file-name-directory (locate-library "openui"))))
+         (status-library (openui-library-load spec))
+         (plain-library (openui-library-load spec))
+         (status-runtime (openui-runtime-create status-library))
+         (plain-runtime (openui-runtime-create plain-library))
+         (source "root = StatusBox(\"Ready\")")
+         (status-buffer (openui-view-mount status-runtime))
+         (plain-buffer (openui-view-mount plain-runtime)))
+    (unwind-protect
+        (progn
+          (openui-define-component
+           "StatusBox"
+           (openui-object "type" "object" "required" ["label"]
+                          "properties" (openui-object "label" (openui-object "type" "string")))
+           (lambda (props) (openui-render-line (gethash "label" props) 'openui-heading))
+           status-library)
+          (openui-runtime-load status-runtime source)
+          (with-current-buffer status-buffer
+            (openui-render-test--search "Ready")
+            (should-not openui-view--diagnostics))
+          (openui-runtime-load plain-runtime source)
+          (with-current-buffer plain-buffer
+            (should (seq-some (lambda (diagnostic)
+                                (equal (gethash "code" diagnostic) "unknown-component"))
+                              openui-view--diagnostics)))
+          (openui-runtime-load plain-runtime "root = TextContent(\"Separate library\")")
+          (with-current-buffer plain-buffer
+            (openui-render-test--search "Separate library")
+            (should-not openui-view--diagnostics))
+          (should-not (gethash "StatusBox" (openui-library-components (openui-library-default)))))
+      (dolist (buffer (list status-buffer plain-buffer)) (kill-buffer buffer))
+      (dolist (runtime (list status-runtime plain-runtime)) (openui-runtime-close runtime)))))
+
 (ert-deftest openui-view-layout-prose-images-and-sortable-table ()
   (let ((openui-ascii t))
     (openui-render-test--view
