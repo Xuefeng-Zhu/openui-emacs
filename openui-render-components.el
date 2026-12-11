@@ -475,12 +475,52 @@ Constrain its display to SIZE pixels when provided."
     (insert "\n")
     (openui-render-line (openui-render--prop "subtext") 'openui-muted)))
 
+(defun openui-render--card-gap (value)
+  "Convert the card gap VALUE to a character-cell count."
+  (let ((number (cond ((numberp value) value)
+                      ((stringp value) (openui--parse-float value)))))
+    (if (and number (< 0 number 1.0e+INF))
+        (min 40 (ceiling (/ number (if (and (stringp value) (string-suffix-p "rem" value))
+                                       0.5 8.0))))
+      (if (or (equal value 0) (equal value "0")) 0 2))))
+
 (defun openui-render--card-block ()
-  "Draw a series of cards with an optional block action."
-  (openui-render--children "items")
-  (when (openui-render--prop "action")
-    (openui-render--component-button "Open" "Open card group action")
-    (openui-render--end-line)))
+  "Draw a responsive card grid or a keyboard-driven carousel."
+  (let* ((items (seq-filter #'openui-element-p (openui-render--prop "items")))
+         (gap (openui-render--card-gap (openui-render--prop "gap")))
+         (count (length items))
+         (action (openui-render--prop "action")))
+    (when (> count 0)
+      (if (equal (openui-render--prop "layout") "carousel")
+          (let* ((keys (mapcar #'openui-element-identity items))
+                 (index (or (seq-position keys openui-render--local #'equal) 0)))
+            (when (> count 1)
+              (openui-render-button "[Previous]"
+                                    (list #'openui-render--local-set openui-render--id
+                                          (nth (mod (1- index) count) keys)) "Previous card")
+              (insert (format "%s%d/%d%s" (make-string gap ?\s) (1+ index) count (make-string gap ?\s)))
+              (openui-render-button "[Next]"
+                                    (list #'openui-render--local-set openui-render--id
+                                          (nth (mod (1+ index) count) keys)) "Next card")
+              (insert "\n"))
+            (openui-render-child (elt items index)))
+        (let* ((width (- openui-render--width (string-width openui-render--prefix)))
+               (columns (cond ((equal (openui-element-type openui-render--element) "SnippetCardBlock") 2)
+                              (t 3)))
+               (columns (if (eq (openui-render--prop "responsive") :false) columns
+                          (min columns (max 1 (/ (+ width gap) (+ 28 gap)))))))
+          (cl-loop for item across (vconcat items) for i from 0 do
+                   (if (= columns 1)
+                       (progn
+                         (when (and (> i 0) (> gap 0)) (insert "\n"))
+                         (openui-render-child item))
+                     (unless (zerop (mod i columns)) (insert (make-string gap ?\s)))
+                     (let ((openui-render--inline 'cell)) (openui-render-child item))
+                     (when (or (= (mod i columns) (1- columns)) (= i (1- count)))
+                       (insert "\n")))))))
+    (when action
+      (openui-render--component-button "Open" "Open card group action")
+      (openui-render--end-line))))
 
 (defun openui-render--card-item ()
   "Draw one snippet, overview, context, composite, or visual card."
@@ -488,6 +528,9 @@ Constrain its display to SIZE pixels when provided."
         (compact (eq openui-render--inline 'cell)))
     (openui-render--box
      (lambda ()
+       (when compact
+         (openui-render--insert "[" (if (equal (openui-render--prop "bgColor") "gray")
+                                        'openui-recessed 'openui-border)))
        (openui-render--insert-image (openui-render--prop "bgImageAlt") (openui-render--prop "bgImageSrc"))
        (dolist (key '("title" "lhs" "rhs" "top" "bottom" "header" "body" "tag"))
          (when-let ((value (openui-render--prop key)))
@@ -499,7 +542,8 @@ Constrain its display to SIZE pixels when provided."
          (dolist (key '("price" "button"))
            (when-let ((value (gethash key footer)))
              (when compact (insert " "))
-             (openui-render-child value)))))
+             (openui-render-child value))))
+       (when compact (openui-render--insert "]" 'openui-border)))
      compact (equal (openui-render--prop "bgColor") "gray"))))
 
 (defun openui-render--option ()

@@ -93,6 +93,20 @@
         (should (equal beta (openui-element-identity (aref items 0))))
         (should (equal alpha (openui-element-identity (aref items 1))))))))
 
+(ert-deftest openui-view-card-block-grid-responsive-and-carousel ()
+  (let ((source "root = ContextCardBlock([ContextCardItem(\"a\", \"First\"), ContextCardItem(\"b\", \"Second\")], %s, %s, null, 24)"))
+    (cl-letf (((symbol-function 'window-body-width) (lambda (&rest _) 24)))
+      (openui-render-test--view (format source "\"grid\"" "true")
+        (should-not (string-match-p "First.*Second" (buffer-string))))
+      (openui-render-test--view (format source "\"grid\"" "false")
+        (should (string-match-p "First]   \\[ Second" (buffer-string)))))
+    (openui-render-test--view (format source "\"carousel\"" "true")
+      (openui-render-test--search "First")
+      (should-not (string-match-p "Second" (buffer-string)))
+      (openui-render-test--press "[Next]")
+      (openui-render-test--search "Second")
+      (should-not (string-match-p "First" (buffer-string))))))
+
 (ert-deftest openui-view-row-layout-honors-gap-and-justification ()
   (openui-render-test--view
       "root = Stack([TextContent(\"One\"), TextContent(\"Two\")], \"row\", \"none\")"

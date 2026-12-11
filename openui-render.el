@@ -121,7 +121,7 @@ LIBRARY defaults to the bundled library.  Return NAME."
          (field (openui-element-field element))
          (stamp (list render props openui-render--local openui-render--prefix openui-render--form
                       openui-render--inline openui-render--graphic openui-ascii openui-render--label
-                      (when (eq render 'openui-render--container) openui-render--width)
+                      (when (memq render '(openui-render--container openui-render--card-block)) openui-render--width)
                       (openui-render--binding-values props)
                       (when (and openui-render--graphic
                                  (memq render '(openui-render--image openui-render--card-item
