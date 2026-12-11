@@ -78,6 +78,19 @@
       (openui-render-test--press "Count")
       (should (> (openui-render-test--search "a      |") (openui-render-test--search "longer"))))))
 
+(ert-deftest openui-view-table-buttons-activate-the-sorted-row ()
+  (openui-render-test--view
+      (concat "root = Table([Col(\"Priority\", [20, 3], \"number\"), "
+              "Col(\"Task\", [Button(\"Review\"), IconButton(\"Archive\", Icon(\"box\"))], \"action\")])")
+    (let (events)
+      (add-hook 'openui-to-assistant-functions (lambda (event) (push event events)) nil t)
+      (openui-render-test--press "Priority")
+      (should (< (openui-render-test--search "[Archive (box)]") (openui-render-test--search "[Review]")))
+      (openui-render-test--press "[Archive (box)]")
+      (openui-render-test--press "[Review]")
+      (should (equal (mapcar (lambda (event) (gethash "humanFriendlyMessage" event)) events)
+                     '("Review" "Archive"))))))
+
 (ert-deftest openui-view-actions-and-inline-validation ()
   (openui-render-test--view
       (concat "root = Form(\"contact\", Buttons([send, link]), [FormControl(\"Address\", email, \"Hint\")])\n"

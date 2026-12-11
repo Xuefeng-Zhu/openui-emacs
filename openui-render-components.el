@@ -188,14 +188,9 @@
 
 (defun openui-render--button ()
   "Draw a component with a default runtime action."
-  (let* ((type (openui-element-type openui-render--element))
-         (label (or (openui-render--prop "label") (openui-render--prop "text")
-                    (openui-render--prop "name") type))
-         (icon (openui--get (openui-render--props (openui-render--prop "icon")) "name"))
-         (display (if (and icon (not (equal icon label)))
-                      (concat label " (" icon ")") label))
-         (face (and (equal (openui-render--prop "type") "destructive") 'openui-error)))
-    (openui-render--component-button display label face)
+  (let ((label (openui-render--button-caption openui-render--element))
+        (face (and (equal (openui-render--prop "type") "destructive") 'openui-error)))
+    (openui-render--component-button label label face)
     (openui-render--end-line)))
 
 (defun openui-render--buttons ()

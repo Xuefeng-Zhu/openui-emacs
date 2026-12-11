@@ -177,6 +177,14 @@ Renderers can insert attributed text and call this function in any order."
   (when-let ((element (openui-runtime-find openui-view--runtime id)))
     (openui-runtime-activate openui-view--runtime (car element) (cdr element))))
 
+(defun openui-render--button-caption (element)
+  "Return the label of button ELEMENT, including the icon name if present."
+  (let* ((props (openui-element-props element))
+         (label (or (gethash "label" props) (gethash "text" props) (gethash "name" props)
+                    (openui-element-type element)))
+         (icon (openui--get (openui-render--props (gethash "icon" props)) "name")))
+    (if (and icon (not (equal icon label))) (concat label " (" icon ")") label)))
+
 (defun openui-render--action (label &optional help face)
   "Insert the current component's action with LABEL, HELP, and FACE."
   (openui-render-button label (list #'openui-render--activate openui-render--id) help face))
