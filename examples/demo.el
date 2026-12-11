@@ -21,7 +21,8 @@
 
 ;;;###autoload
 (defun openui-demo ()
-  "Replay a bundled OpenUI response into an interactive view."
+  "Replay a bundled OpenUI response into an interactive view.
+In batch mode, print the finished view."
   (interactive)
   (let* ((library (openui-library-default))
          (runtime (openui-runtime-create library))
@@ -38,16 +39,24 @@
       (add-hook 'openui-to-assistant-functions
                 (lambda (event) (message "Offline replay: %s" (gethash "humanFriendlyMessage" event)))
                 nil t))
-    (pop-to-buffer buffer)
-    (setq timer
-          (run-at-time
-           0 0.32
-           (lambda ()
-             (if remaining
-                 (openui-runtime-load runtime (openui-parser-push parser (pop remaining)))
-               (cancel-timer timer)
-               (setq timer nil)
-               (openui-runtime-load runtime (openui-parser-finish parser))))))))
+    (if noninteractive
+        (unwind-protect
+            (with-current-buffer buffer
+              (dolist (chunk remaining)
+                (openui-runtime-load runtime (openui-parser-push parser chunk)))
+              (openui-runtime-load runtime (openui-parser-finish parser))
+              (princ (concat (openui-view--header) "\n\n" (buffer-string))))
+          (kill-buffer buffer))
+      (pop-to-buffer buffer)
+      (setq timer
+            (run-at-time
+             0 0.32
+             (lambda ()
+               (if remaining
+                   (openui-runtime-load runtime (openui-parser-push parser (pop remaining)))
+                 (cancel-timer timer)
+                 (setq timer nil)
+                 (openui-runtime-load runtime (openui-parser-finish parser)))))))))
 
 (provide 'openui-demo)
 ;;; demo.el ends here

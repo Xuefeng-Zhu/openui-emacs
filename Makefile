@@ -14,7 +14,7 @@ compile:
 	$(BATCH) --eval '(setq byte-compile-error-on-warn t)' -f batch-byte-compile $(SOURCES)
 
 checkdoc:
-	$(BATCH) -l tests/openui-checkdoc.el -- $(SOURCES) $(wildcard tests/*.el) $(wildcard examples/*.el)
+	$(BATCH) -l tests/openui-checkdoc.el -- $(SOURCES) $(wildcard tests/*.el) $(wildcard examples/*.el) $(wildcard scripts/*.el)
 
 example:
 	$(BATCH) -l examples/stream.el

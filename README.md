@@ -4,7 +4,8 @@ OpenUI renders model-generated [OpenUI Lang](https://github.com/thesysdev/openui
 
 ## Install
 
-Choose one installation method.
+These recipes track the public repository's latest revision. If you have a
+newer local checkout, use the checkout instructions below.
 
 **package-vc, Emacs 29.1 or later**
 
@@ -19,8 +20,8 @@ The last argument tells Emacs to use `openui.el` as the package's main file.
 
 ```elisp
 (use-package openui
-  :vc (:url "https://github.com/Xuefeng-Zhu/openui-emacs" :vc-backend Git)
-  :commands (openui-chat openui-demo openui-chat-offline))
+  :vc (:url "https://github.com/Xuefeng-Zhu/openui-emacs" :vc-backend Git :rev :newest)
+  :defer t)
 ```
 
 **straight.el**
@@ -35,6 +36,22 @@ The last argument tells Emacs to use `openui.el` as the package's main file.
 ## Try the demos
 
 Run `M-x openui-demo` to watch a sample response populate a standalone view. Use **TAB** and **S-TAB** to move between controls and **RET** to activate them. Run `M-x openui-chat-offline` to replay a bundled chat response through the same streaming code as live chat. Both demos run without an API key.
+
+### Try the demos from a checkout
+
+Run either command from the repository root.
+
+```sh
+emacs -Q -L . -l openui -f openui-demo
+emacs -Q -L . -l openui -f openui-chat-offline
+```
+
+Add `--batch` to print the completed view to standard output.
+
+```sh
+emacs -Q --batch -L . -l openui -f openui-demo
+emacs -Q --batch -L . -l openui -f openui-chat-offline
+```
 
 ## Chat with Nebius
 
@@ -103,7 +120,8 @@ emacs -Q --batch -L . -l tests/openui-conformance.el -f openui-conformance-run
 rm -f *.elc
 emacs -Q --batch -L . --eval '(setq byte-compile-error-on-warn t)' \
   -f batch-byte-compile openui*.el
-emacs -Q --batch -L . -l tests/openui-checkdoc.el -- openui*.el tests/*.el examples/*.el
+emacs -Q --batch -L . -l tests/openui-checkdoc.el -- openui*.el tests/*.el examples/*.el scripts/*.el
+emacs -Q --batch -l scripts/smoke-install.el -f ert-run-tests-batch-and-exit
 ```
 
 The conformance runner compares fixture paths and bytes when the upstream checkout is present as `../openui`. CI checks out `thesysdev/openui` at `1d57534` and runs ERT, conformance, strict byte compilation, Checkdoc, and package-lint on Emacs 29.1, 30.1, and snapshot.

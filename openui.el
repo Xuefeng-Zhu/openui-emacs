@@ -21,6 +21,7 @@
 (require 'openui-serialize)
 (require 'openui-render)
 
+;;;###autoload
 (autoload 'openui-chat "openui-chat" "Open a native OpenUI conversation." t)
 
 ;;;###autoload
