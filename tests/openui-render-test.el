@@ -495,6 +495,20 @@
         (should (= (length (dom-by-tag svg 'polyline)) 2))
         (should (string-match-p "B No data" (dom-attr svg 'aria-label)))))))
 
+(ert-deftest openui-view-gallery-previews-images-and-preserves-details ()
+  (openui-render-test--view
+      (concat "root = ImageGallery([{src:\"a.png\",alt:\"First\",details:\"Description A\"}, "
+              "{src:\"b.png\",alt:\"Second\",details:\"Description B\"}])")
+    (openui-render-test--press "[Preview 1]")
+    (openui-render-test--search "Description A")
+    (should-not (string-match-p "Description B" (buffer-string)))
+    (openui-render-test--press "[Next image]")
+    (openui-render-test--search "Description B")
+    (should-not (string-match-p "Description A" (buffer-string)))
+    (openui-render-test--press "[Close preview]")
+    (openui-render-test--search "Description A")
+    (openui-render-test--search "Description B")))
+
 (ert-deftest openui-view-graphic-image-keeps-description ()
   (let (source)
     (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))

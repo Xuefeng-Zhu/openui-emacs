@@ -243,11 +243,33 @@ Constrain its display to SIZE pixels when provided."
   (openui-render--insert-image (openui-render--prop "alt") (openui-render--prop "src")))
 
 (defun openui-render--gallery ()
-  "Draw a gallery of image components or image objects."
-  (seq-doseq (item (openui-render--prop "images"))
-    (if (openui-element-p item) (openui-render-child item)
-      (openui-render--insert-image (openui--get item "alt") (openui--get item "src"))
-      (openui-render-line (openui--get item "details") 'openui-muted))))
+  "Draw image thumbnails or the selected keyboard-navigable preview."
+  (let* ((items (vconcat (openui-render--prop "images")))
+         (count (length items))
+         (selected (and (integerp openui-render--local) (< openui-render--local count)
+                        openui-render--local)))
+    (if selected
+        (let ((item (aref items selected)))
+          (when (> count 1)
+            (openui-render-button "[Previous image]"
+                                  (list #'openui-render--local-set openui-render--id (mod (1- selected) count)))
+            (insert (format " %d/%d " (1+ selected) count))
+            (openui-render-button "[Next image]"
+                                  (list #'openui-render--local-set openui-render--id (mod (1+ selected) count)))
+            (insert "  "))
+          (openui-render-button "[Close preview]" (list #'openui-render--local-set openui-render--id nil))
+          (insert "\n")
+          (openui-render--insert-image (openui--get item "alt") (openui--get item "src"))
+          (openui-render-line (openui--get item "details") 'openui-muted))
+      (cl-loop for item across items for index from 0 do
+               (if (openui-element-p item) (openui-render-child item)
+                 (let ((alt (openui--get item "alt")))
+                   (openui-render--insert-image alt (openui--get item "src") 112)
+                   (openui-render-line (openui--get item "details") 'openui-muted)
+                   (openui-render-button (format "[Preview %d]" (1+ index))
+                                         (list #'openui-render--local-set openui-render--id index)
+                                         (format "Preview %s" (or alt "image")))
+                   (insert "\n")))))))
 
 (defun openui-render--separator ()
   "Draw the horizontal or vertical separator."
