@@ -105,6 +105,25 @@
   (openui-render-test--view "root = CodeBlock(\"unknown-language\", \"raw code\")"
     (should (eq (get-text-property (openui-render-test--search "raw code") 'face) 'openui-code))))
 
+(ert-deftest openui-view-markdown-tables-tasks-math-and-nested-quotes ()
+  (let ((openui-ascii t))
+    (openui-render-test--view
+        (format "root = MarkDownRenderer(%s)"
+                (json-serialize
+                 (concat "| Name | Qty |\n| --- | ---: |\n| [Docs](https://example.org) | 4 |\n\n"
+                         "> > **Nested**\n- [x] Done\n- [ ] Waiting\n\n"
+                         "Use $x^2$ and visit https://example.org.\n\n"
+                         "```elisp\n(defun greet () nil)\n```")))
+      (should (button-at (openui-render-test--search "Docs")))
+      (should (string-match-p "Docs | +4$" (buffer-string)))
+      (openui-render-test--search "> > Nested")
+      (should (equal (get-text-property (openui-render-test--search "[x]") 'help-echo) "Completed task"))
+      (should (equal (get-text-property (openui-render-test--search "[ ]") 'help-echo) "Incomplete task"))
+      (should (equal (get-text-property (openui-render-test--search "x^2") 'openui-description) "x^2"))
+      (should (button-at (openui-render-test--search "https://example.org")))
+      (should (memq 'font-lock-function-name-face
+                    (get-text-property (openui-render-test--search "greet") 'face))))))
+
 (ert-deftest openui-view-table-buttons-activate-the-sorted-row ()
   (openui-render-test--view
       (concat "root = Table([Col(\"Priority\", [20, 3], \"number\"), "
