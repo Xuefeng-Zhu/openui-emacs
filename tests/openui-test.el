@@ -104,6 +104,22 @@
             (should (equal (gethash "$pluck" state) [2]))))
       (openui-runtime-close runtime))))
 
+(ert-deftest openui-throwing-function-is-one-null-array-entry ()
+  ;; Like the host-call boundary in upstream 1d57534, Upper contributes null.
+  (let* ((runtime (openui-runtime-create
+                   (openui-conformance-library)
+                   :functions (openui-object "Upper" (lambda (_) (error "Host failure")))))
+         (frame (openui-runtime-load
+                 runtime (concat "root = Stack([Text(\"\" + @Count([@Upper(\"hi\")])), "
+                                 "Text(\"\" + @Count([unresolved]))])")))
+         (children (openui-test--prop (openui-frame-root frame) "children"))
+         (errors (openui-frame-errors frame)))
+    (should (equal (openui-test--prop (aref children 0) "text") "1"))
+    (should (equal (openui-test--prop (aref children 1) "text") "0"))
+    (should (= (length errors) 1))
+    (should (equal (gethash "code" (car errors)) "runtime-error"))
+    (should (equal (gethash "message" (car errors)) "@Upper threw: Host failure"))))
+
 (ert-deftest openui-stream-omits-pending-and-keeps-identities ()
   (let* ((library (openui-conformance-library))
          (parser (openui-parser-create library))

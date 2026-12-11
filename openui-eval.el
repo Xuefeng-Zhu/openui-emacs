@@ -504,7 +504,13 @@ Use COMPONENT to select the schema for a component parameter."
         (let ((fn (openui--get (openui--evaluator-functions evaluator) name)))
           (if (not fn)
               (progn (openui--runtime-error evaluator context (concat "No implementation for @" name)) :null)
-            (let ((result (or (funcall fn params) :null)))
+            (let ((result
+                   (condition-case err
+                       (or (funcall fn params) :null)
+                     (error
+                      (openui--runtime-error evaluator context
+                                             (format "@%s threw: %s" name (error-message-string err)))
+                      (throw 'openui-invalid-call :null)))))
               (if (openui--matches-p library result (openui-signature-returns signature) final) result
                 (openui--runtime-error evaluator context (concat "Invalid return value from @" name))
                 :null))))))))

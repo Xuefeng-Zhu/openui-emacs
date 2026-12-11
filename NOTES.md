@@ -268,6 +268,10 @@ Repeated `@Run(q)` clicks during an active query queue one refresh after
 success or failure, matching the pinned query manager. Closing the runtime
 discards the pending refresh and ignores callbacks from the cancelled fetch.
 
+A throwing host function contributes a null array entry and one runtime
+diagnostic. The pinned evaluator also counts one entry for
+`@Count([@Upper("hi")])` when `Upper` throws.
+
 Streaming withholds unfinished state tokens from auto-declaration. A mounted
 regression compares both final state and the emitted form snapshot with batch.
 State defaults with host calls evaluate to null, and malformed headers are
