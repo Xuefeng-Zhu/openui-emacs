@@ -1,0 +1,7 @@
+run*.out
+*.mp4
+GAP_REVIEW.md
+PROMPT*.md
+PHASE*_SUMMARY.md
+*.elc
+*.eln
