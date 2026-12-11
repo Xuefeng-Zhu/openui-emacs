@@ -172,16 +172,17 @@ its arguments.  FACE defaults to the usual button face."
               openui-render--slots)))
     (erase-buffer)))
 
-(defun openui-render-child (value)
+(defun openui-render-child (value &optional width)
   "Arrange to render VALUE using the current form and indentation.
 VALUE may be an OpenUI component or a vector of child values.
+WIDTH optionally limits the columns available to child layouts.
 Renderers can insert attributed text and call this function in any order."
   (cond
    ((openui-element-p value)
     (openui-render--save-text)
-    (push (list value openui-render--form openui-render--prefix openui-render--inline openui-render--label)
+    (push (list value openui-render--form openui-render--prefix openui-render--inline openui-render--label width)
           openui-render--slots))
-   ((vectorp value) (seq-doseq (child value) (openui-render-child child)))
+   ((vectorp value) (seq-doseq (child value) (openui-render-child child width)))
    (t (openui-render-line value))))
 
 (defun openui-render--indent (value &optional prefix)

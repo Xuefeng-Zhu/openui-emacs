@@ -396,6 +396,18 @@
         (should (equal (get-text-property position 'display) "$"))
         (should (equal (get-text-property position 'openui-description) "finance icon: unknown-symbol"))))))
 
+(ert-deftest openui-view-modal-size-controls-frame-and-child-layout ()
+  (let ((openui-ascii t)
+        (label "Eighteen byte text"))
+    (dolist (size '(("sm" . 24) ("md" . 42) ("lg" . 64)))
+      (openui-render-test--view
+          (format (concat "root = Modal(\"Dialog\", true, [row], %S)\n"
+                          "row = Stack([TextContent(%S), TextContent(%S)], \"row\", \"s\", null, null, true)")
+                  (car size) label label)
+        (should (looking-at (concat (regexp-quote (concat "+" (make-string (cdr size) ?-))) "$")))
+        (should (eq (not (null (string-match-p (concat label " +" label) (buffer-string))))
+                    (not (equal (car size) "sm"))))))))
+
 (ert-deftest openui-view-modal-traps-focus-and-restores-opener ()
   (openui-render-test--view
       (concat "root = Stack([Button(\"Launch\", @Set($open, true)), modal, Button(\"Outside\")])\n"

@@ -375,7 +375,8 @@ Constrain its display to SIZE pixels when provided."
 (defun openui-render--modal ()
   "Draw an open modal with a title, sized frame, and close control."
   (let ((open (openui-render--prop "open"))
-        (openui-render--box-width (min (max 1 (- openui-render--width 2))
+        (openui-render--box-width (min (max 1 (- openui-render--width
+                                               (string-width openui-render--prefix) 2))
                                       (pcase (openui-render--prop "size")
                                         ("sm" 24) ("lg" 64) (_ 42)))))
     (when (openui-render--modal-visible-p open)
@@ -387,7 +388,8 @@ Constrain its display to SIZE pixels when provided."
            (openui-render-button "[Close]" (list #'openui-render--modal-close openui-render--id open)
                                  (format "Close dialog %s" title)))
          (insert "\n")
-         (openui-render--children "children"))))))
+         (openui-render-child (openui-render--prop "children")
+                              (+ (string-width openui-render--prefix) openui-render--box-width)))))))
 
 (defun openui-render--carousel ()
   "Draw the current slide with next and previous controls."
