@@ -248,7 +248,7 @@ LIBRARY defaults to the bundled library.  Return NAME."
         (openui-render--inline nil))
     (unless openui-render--old-cache
       (setq openui-render--old-cache (openui-object)))
-    (when-let ((root (openui-frame-root frame)))
+    (when-let* ((root (openui-frame-root frame)))
       (openui-render--flatten root))
     (openui-render--tool-status)
     (make-openui-view--plan :parts (nreverse openui-render--parts)
@@ -287,7 +287,7 @@ LIBRARY defaults to the bundled library.  Return NAME."
          (previous (openui-render--part-value old))
          (next (openui-render--part-value part)))
     (and (eq (openui-render--part-kind old) (openui-render--part-kind part))
-         (if-let ((widget (openui-view--fragment-widget fragment)))
+         (if-let* ((widget (openui-view--fragment-widget fragment)))
              (and (or (equal (plist-get previous :value) (plist-get next :value))
                       (equal (openui-render--widget-text widget) (plist-get next :value))
                       (memq widget openui-view--pending-fields))
@@ -317,7 +317,7 @@ LIBRARY defaults to the bundled library.  Return NAME."
 
 (defun openui-view--delete-fragment (fragment)
   "Remove FRAGMENT and its widget, if present."
-  (when-let ((widget (openui-view--fragment-widget fragment)))
+  (when-let* ((widget (openui-view--fragment-widget fragment)))
     (widget-delete widget)
     (setq openui-view--pending-fields (delq widget openui-view--pending-fields)))
   (let ((start (openui-view--fragment-start fragment))
@@ -470,7 +470,7 @@ The host owns the runtime and must close it when the buffer is discarded."
 (defun openui-view-refresh ()
   "Refresh the current OpenUI view from its runtime frame."
   (interactive)
-  (when-let ((frame (and openui-view--runtime (openui-runtime-frame openui-view--runtime))))
+  (when-let* ((frame (and openui-view--runtime (openui-runtime-frame openui-view--runtime))))
     (openui-view--receive frame)))
 
 (defun openui-view--resize (window)
@@ -517,7 +517,7 @@ Use the same widget notification and runtime binding as keyboard edits."
   (let* ((section openui-view--active-modal-section)
          (plan (if section (openui-view--section-plan section) openui-view--plan))
          (regions (if section (openui-view--section-regions section) openui-view--regions)))
-    (when-let ((modal (and plan (openui-view--plan-modal plan))))
+    (when-let* ((modal (and plan (openui-view--plan-modal plan))))
       (gethash (car modal) regions))))
 
 (defun openui-view--modal-allows-p (position)
@@ -566,9 +566,9 @@ Use the same widget notification and runtime binding as keyboard edits."
     (goto-char (or (seq-find (lambda (pos) (if backward (< pos current) (> pos current)))
                             positions)
                    (car positions)))
-    (when-let ((help (or (and (button-at (point)) (button-get (button-at (point)) 'help-echo))
-                          (and (openui-view--widget-at (point))
-                               (widget-get (openui-view--widget-at (point)) :help-echo)))))
+    (when-let* ((help (or (and (button-at (point)) (button-get (button-at (point)) 'help-echo))
+                           (and (openui-view--widget-at (point))
+                                (widget-get (openui-view--widget-at (point)) :help-echo)))))
       (when (stringp help) (message "%s" help)))))
 
 (defun openui-view-next-control ()
@@ -598,8 +598,8 @@ Use the same widget notification and runtime binding as keyboard edits."
   (when openui-view--unsubscribe
     (funcall openui-view--unsubscribe)
     (setq openui-view--unsubscribe nil))
-  (when-let ((bridge (and openui-view--runtime
-                          (gethash openui-view--runtime openui-view--event-bridges))))
+  (when-let* ((bridge (and openui-view--runtime
+                           (gethash openui-view--runtime openui-view--event-bridges))))
     (setcdr bridge (delq (current-buffer) (cdr bridge)))
     (unless (cdr bridge)
       (funcall (car bridge))

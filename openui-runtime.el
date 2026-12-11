@@ -132,7 +132,7 @@ Return a function that removes the subscription."
   (let ((errors (vconcat errors)))
     (unless (openui-json-equal errors (openui-runtime-last-errors runtime))
       (setf (openui-runtime-last-errors runtime) errors)
-      (when-let ((handler (openui-runtime-on-errors runtime)))
+      (when-let* ((handler (openui-runtime-on-errors runtime)))
         (funcall handler errors)))))
 
 (defun openui--runtime-evaluator (runtime)
@@ -146,11 +146,11 @@ Return a function that removes the subscription."
                      :collate (openui-runtime-collate runtime))))
     (maphash
      (lambda (name work)
-       (when-let ((result (if (eq (openui--work-kind work) 'mutation)
-                              (openui-object "status" (symbol-name (openui--work-status work))
-                                             "data" (or (openui--work-data work) :null)
-                                             "error" (openui--get (openui--work-error work) "message" :null))
-                            (openui--work-data work))))
+       (when-let* ((result (if (eq (openui--work-kind work) 'mutation)
+                               (openui-object "status" (symbol-name (openui--work-status work))
+                                              "data" (or (openui--work-data work) :null)
+                                              "error" (openui--get (openui--work-error work) "message" :null))
+                             (openui--work-data work))))
          (puthash name result results)))
      (openui-runtime-work runtime))
     (setf (openui--evaluator-tool-result evaluator)
@@ -195,7 +195,7 @@ Return a function that removes the subscription."
                                            source "no-root" "Entry is not a component" entry)))))))
     (setq errors (nconc errors (reverse (openui--evaluator-errors evaluator))))
     (dolist (name (openui-program-order program))
-      (when-let ((work (gethash name (openui-runtime-work runtime))))
+      (when-let* ((work (gethash name (openui-runtime-work runtime))))
         (let ((diagnostic (openui--work-error work)) (data (openui--work-data work))
               (status (openui--work-status work)))
           (when diagnostic (setq errors (nconc errors (list diagnostic))))
@@ -209,7 +209,7 @@ Return a function that removes the subscription."
                      (funcall (openui--evaluator-tool-result evaluator) name))
                    tools))))
     (setq errors (nconc errors (copy-sequence (openui-runtime-interaction-errors runtime))
-                        (when-let ((error (openui-runtime-render-error runtime))) (list error))))
+                        (when-let* ((error (openui-runtime-render-error runtime))) (list error))))
     (let ((frame (make-openui-frame :program program :root root :state (openui--evaluator-state evaluator)
                                     :errors errors :tools tools :evaluator evaluator)))
       (setf (openui-runtime-frame runtime) frame)
@@ -221,7 +221,7 @@ Return a function that removes the subscription."
 
 (defun openui-runtime-render-view (runtime renderer)
   "Call RENDERER with the current frame of RUNTIME and retain its last good view."
-  (when-let ((frame (openui-runtime-frame runtime)))
+  (when-let* ((frame (openui-runtime-frame runtime)))
     (let ((previous (openui-runtime-render-error runtime)) diagnostic result)
       (condition-case err
           (setq result (funcall renderer frame))
@@ -248,7 +248,7 @@ Return a function that removes the subscription."
   (let ((cancel (openui--work-cancel work)) (refresh (openui--work-refresh work)))
     (setf (openui--work-request work) nil (openui--work-cancel work) nil
           (openui--work-refresh work) nil (openui--work-needs-refresh work) nil)
-    (when-let ((query (openui--work-query work)))
+    (when-let* ((query (openui--work-query work)))
       (setf (openui--work-query work) nil
             (openui--query-members query) (assq-delete-all work (openui--query-members query)))
       (unless (openui--query-members query)
@@ -324,7 +324,7 @@ Return a function that removes the subscription."
              (unless (eq statement (gethash name new))
                (push name pending)
                (dolist (ref (gethash name old-reads))
-                 (when-let ((users (gethash ref dependents)))
+                 (when-let* ((users (gethash ref dependents)))
                    (remhash name users)
                    (when (zerop (hash-table-count users)) (remhash ref dependents))))))
            old))
@@ -342,7 +342,7 @@ Return a function that removes the subscription."
             (unless (gethash name dirty)
               (puthash name t dirty)
               (remhash name cache)
-              (when-let ((users (gethash name dependents)))
+              (when-let* ((users (gethash name dependents)))
                 (maphash (lambda (user _) (push user pending)) users)))))))))
 
 (defun openui-runtime-load (runtime source)
@@ -395,8 +395,8 @@ SOURCE may be program text or an OpenUI program from a streaming parser."
   "Schedule visible Callout bindings NAMES for view OWNER of RUNTIME."
   (let ((dismissals (openui-runtime-dismissals runtime))
         (schedule (openui-runtime-schedule runtime)))
-    (when-let ((requests (or (gethash owner dismissals)
-                             (and names (puthash owner (openui-object) dismissals)))))
+    (when-let* ((requests (or (gethash owner dismissals)
+                              (and names (puthash owner (openui-object) dismissals)))))
       (maphash (lambda (name request)
                  (unless (member name names)
                    (remhash name requests)
@@ -569,7 +569,7 @@ With REFRESH, start another request once the shared request has settled."
 (defun openui--reconcile-queries (runtime)
   "Start newly ready queries and refresh invalidated inputs in RUNTIME."
   (dolist (name (openui-program-order (openui-runtime-program runtime)))
-    (when-let ((work (gethash name (openui-runtime-work runtime))))
+    (when-let* ((work (gethash name (openui-runtime-work runtime))))
       (when (eq (openui--work-kind work) 'query)
         (if (openui--query-ready-p runtime name)
             (let* ((args (openui--tool-args runtime name work))
@@ -612,7 +612,7 @@ Coalesce reentrant calls."
 
 (defun openui-runtime-retry (runtime name)
   "Retry the failed tool statement NAME in RUNTIME."
-  (when-let ((work (gethash name (openui-runtime-work runtime))))
+  (when-let* ((work (gethash name (openui-runtime-work runtime))))
     (when (and (openui-program-final (openui-runtime-program runtime))
                (eq (openui--work-status work) 'error))
       (openui--run-tool runtime name nil)
@@ -726,7 +726,7 @@ Coalesce reentrant calls."
       (when (and (not value) (member type '("CheckBoxGroup" "SwitchGroup")))
         (let ((defaults (openui-object)))
           (seq-doseq (item (gethash "items" props))
-            (when-let ((key (and (openui-element-p item) (gethash "name" (openui-element-props item)))))
+            (when-let* ((key (and (openui-element-p item) (gethash "name" (openui-element-props item)))))
               (puthash key (openui--boolean (eq (gethash "defaultChecked" (openui-element-props item)) t))
                        defaults)))
           (unless (zerop (hash-table-count defaults)) (setq value defaults))))
@@ -735,17 +735,17 @@ Coalesce reentrant calls."
 (defun openui-runtime-fields (runtime form)
   "Return all rendered fields in the FORM scope of RUNTIME."
   (let (fields)
-    (when-let ((frame (openui-runtime-frame runtime)))
+    (when-let* ((frame (openui-runtime-frame runtime)))
       (openui-walk (openui-frame-root frame)
                    (lambda (element scope)
                      (when (equal form scope)
-                       (when-let ((field (openui-element-field element))) (push field fields))))))
+                       (when-let* ((field (openui-element-field element))) (push field fields))))))
     (nreverse fields)))
 
 (defun openui-runtime-find (runtime id &optional predicate)
   "Find element ID in RUNTIME satisfying optional PREDICATE.
 Return a pair of the matching element and its enclosing form."
-  (when-let ((frame (openui-runtime-frame runtime)))
+  (when-let* ((frame (openui-runtime-frame runtime)))
     (catch 'openui-element
       (openui-walk (openui-frame-root frame)
                    (lambda (element scope)
@@ -792,8 +792,8 @@ Return a pair of the matching element and its enclosing form."
   "Validate FIELDS in FORM using RUNTIME and return non-nil if they pass."
   (let ((errors (openui-object)))
     (dolist (field fields)
-      (when-let ((message (openui-validate-field (openui-runtime-read-field runtime field form)
-                                                (openui-field-rules field))))
+      (when-let* ((message (openui-validate-field (openui-runtime-read-field runtime field form)
+                                                 (openui-field-rules field))))
         (puthash (openui-field-name field) message errors)))
     (puthash (or form :null) errors (openui-runtime-field-errors runtime))
     (zerop (hash-table-count errors))))
@@ -833,7 +833,7 @@ Return a pair of the matching element and its enclosing form."
     (when (and (stringp type) (not (gethash type (openui-library-actions (openui-runtime-library runtime)))))
       (dolist (key (cond ((equal type "open_url") '("url"))
                          ((equal type "continue_conversation") '("context"))))
-        (when-let ((value (gethash key action))) (puthash key value params)))
+        (when-let* ((value (gethash key action))) (puthash key value params)))
       (openui--emit runtime type (gethash "humanFriendlyMessage" action "") params form)
       t)))
 

@@ -107,13 +107,13 @@ with nil at EOF to flush the final event."
   (unless (openui-llm--request-closed request)
     (setf (openui-llm--request-closed request) t)
     (setq openui-llm--requests (delq request openui-llm--requests))
-    (when-let ((cleanup (openui-llm--request-cleanup request)))
+    (when-let* ((cleanup (openui-llm--request-cleanup request)))
       (funcall cleanup))
     (funcall (openui-llm--request-on-done request) failure)))
 
 (defun openui-llm--provider-error (event)
   "Return the provider error text from JSON EVENT."
-  (when-let ((failure (openui--get event "error")))
+  (when-let* ((failure (openui--get event "error")))
     (unless (eq failure :null)
       (let ((message (if (hash-table-p failure) (gethash "message" failure) failure)))
         (if (stringp message) message "Provider returned a completion error")))))
@@ -288,7 +288,7 @@ with nil at EOF to flush the final event."
             (lambda ()
               (when timer (cancel-timer timer))
               (when (buffer-live-p buffer)
-                (when-let ((process (get-buffer-process buffer)))
+                (when-let* ((process (get-buffer-process buffer)))
                   (delete-process process))
                 (kill-buffer buffer))))
       (setq buffer
@@ -297,7 +297,7 @@ with nil at EOF to flush the final event."
                             (unless (openui-llm--request-closed request)
                               (drain t)
                               (openui-llm--end request
-                                               (when-let ((failure (plist-get status :error)))
+                                               (when-let* ((failure (plist-get status :error)))
                                                  (error-message-string failure)))))
                           nil t t))
       (unless (openui-llm--request-closed request)
@@ -349,7 +349,7 @@ success or an error string.  Return a request for `openui-llm-cancel'."
 (defun openui-llm-cancel (&optional request)
   "Cancel REQUEST, defaulting to the most recent active completion."
   (interactive)
-  (when-let ((request (or request (car openui-llm--requests))))
+  (when-let* ((request (or request (car openui-llm--requests))))
     (openui-llm--finish request "Completion cancelled")))
 
 (provide 'openui-llm)

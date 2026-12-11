@@ -107,7 +107,7 @@ Both functions receive a row and a column index; CELL also receives its width."
                                         openui-render--display-state 0)))
          (first (* page page-size))
          (cell (lambda (row column)
-                 (when-let ((column (and (< column (length values)) (aref values column))))
+                 (when-let* ((column (and (< column (length values)) (aref values column))))
                    (when (< row (length column)) (aref column row)))))
          (labels (vconcat
                   (mapcar (lambda (column)
@@ -216,7 +216,7 @@ Both functions receive a row and a column index; CELL also receives its width."
 (defun openui-render--choose-cell (id row index help choices)
   "Choose a value for editable table ID at ROW and INDEX.
 Present HELP as the prompt and offer labelled CHOICES."
-  (when-let ((choice (and choices (assoc (completing-read (concat help " ") choices nil t) choices))))
+  (when-let* ((choice (and choices (assoc (completing-read (concat help " ") choices nil t) choices))))
     (openui-render--write-cell id row index "select" (cdr choice))))
 
 (defun openui-render--editable-table ()

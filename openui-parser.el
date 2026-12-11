@@ -177,8 +177,8 @@
                   ((not (or brackets branches))
                    (let ((next (string-match "[^ \t\r\n\f\v]" source end)))
                      (when (and next (/= (aref source next) ??))
-                       (when-let ((stmt (openui--parse-statement current source
-                                                                (openui--token-start token) library)))
+                       (when-let* ((stmt (openui--parse-statement current source
+                                                                 (openui--token-start token) library)))
                          (push stmt completed))
                        (setq header nil current nil consumed end)))))))
               ((null header)
@@ -671,7 +671,7 @@ Use FINAL when deciding whether to expose a partial byte or marker."
             (openui-parser-order parser) order
             (openui-parser-tail parser) tail)
       (when (and tail (or final (not incomplete) (not (gethash (openui-statement-name tail) statements))))
-        (when-let ((name (and (not final) (openui--scan-trailing-state scan))))
+        (when-let* ((name (and (not final) (openui--scan-trailing-state scan))))
           (when (string-suffix-p name decoded)
             (setq unfinished-state (cons tail name))))
         (setq statements (copy-hash-table statements))

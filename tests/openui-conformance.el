@@ -110,7 +110,7 @@
                   (puthash "formName" (gethash "formName" got :null) wire)
                   (unless (openui-conformance-fields-p event wire)
                     (error "Expected event fields %S in %S" event got))))
-    (when-let ((state (gethash "state" expected)))
+    (when-let* ((state (gethash "state" expected)))
       (unless (openui-conformance-fields-p state (gethash "state" actual))
         (error "Expected state %S in %S" state (gethash "state" actual))))
     (openui-conformance-equal (gethash "toolCalls" actual)

@@ -212,8 +212,8 @@ Report an open single quote too when KEEP-SINGLE is non-nil."
           (setq value (substring source start at)
                 kind (cond ((= char ?$) 'state) ((= char ?@) 'function) (t 'name)))
           (when (= char ?@) (setq value (substring value 1)))
-          (when-let ((literal (and (eq kind 'name)
-                                   (assoc value '(("true" . t) ("false" . :false) ("null" . :null))))))
+          (when-let* ((literal (and (eq kind 'name)
+                                    (assoc value '(("true" . t) ("false" . :false) ("null" . :null))))))
             (setq kind 'literal value (cdr literal))))
          ((memq char '(?= ?! ?> ?< ?& ?|))
           (setq kind

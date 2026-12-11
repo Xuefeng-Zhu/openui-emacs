@@ -177,7 +177,7 @@
           (openui-render-line (openui-render--sparkline values) 'openui-chart)
           (openui-render-line
            (cl-loop for value in values for index from 0
-                    collect (format "%s%s" (if-let ((label (nth index labels))) (concat label " ") "") (or value "No data"))
+                    collect (format "%s%s" (if-let* ((label (nth index labels))) (concat label " ") "") (or value "No data"))
                     into entries finally return (string-join entries "  "))
            'openui-muted))
          (t
@@ -400,7 +400,7 @@ Use VARIANT for interpolation, COLOR for marks, and SCALE for the baseline."
                                              (or (gethash "variant" props) "natural"))))
     (let ((foreground (or (face-foreground 'default nil t) "#606060")))
       (svg-text svg (or (gethash "xLabel" props) title) :x 24 :y 184 :font-size 11 :fill foreground)
-      (when-let ((label (gethash "yLabel" props)))
+      (when-let* ((label (gethash "yLabel" props)))
         (svg-text svg label :x 24 :y 12 :font-size 11 :fill foreground))
       (cl-loop for label in (if (member kind '("PieChart" "RadialChart" "SingleStackedBarChart"))
                                 (append (gethash "labels" props) nil)

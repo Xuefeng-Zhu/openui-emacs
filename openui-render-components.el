@@ -183,7 +183,7 @@ Use a recessed border when SUNK is non-nil."
        (lambda ()
          (openui-render-line (string-join (delq nil (list (capitalize variant) (openui-render--prop "title")))
                                           " — ") face)
-         (when-let ((body (openui-render--prop "description")))
+         (when-let* ((body (openui-render--prop "description")))
            (openui-markdown-insert body)))))))
 
 (defun openui-render--callout-visible-p (binding)
@@ -411,7 +411,7 @@ Constrain its display to SIZE pixels when provided."
           (openui-render-button "[Next]" (list #'openui-render--local-set openui-render--id
                                                (nth (mod (1+ index) count) keys)) "Next slide")
           (insert "\n"))
-        (if-let ((variant (openui-render--prop "variant")))
+        (if-let* ((variant (openui-render--prop "variant")))
             (openui-render--box (lambda () (openui-render--indent (aref slides index)))
                                 nil (equal variant "sunk"))
           (openui-render--indent (aref slides index)))))))
@@ -435,7 +435,7 @@ Constrain its display to SIZE pixels when provided."
 
 (defun openui-render--tag-block ()
   "Draw the tag labels in the current group."
-  (when-let ((tags (seq-filter #'stringp (openui-render--prop "tags"))))
+  (when-let* ((tags (seq-filter #'stringp (openui-render--prop "tags"))))
     (openui-render-line (mapconcat (lambda (tag) (format "[%s]" tag)) tags " ")
                         (delq nil (list 'openui-selected
                                         (openui-render--size-face (openui-render--prop "size")))))))
@@ -623,14 +623,14 @@ Constrain its display to SIZE pixels when provided."
                                         'openui-recessed 'openui-border)))
        (openui-render--insert-image (openui-render--prop "bgImageAlt") (openui-render--prop "bgImageSrc"))
        (dolist (key '("title" "lhs" "rhs" "top" "bottom" "header" "body" "tag"))
-         (when-let ((value (openui-render--prop key)))
+         (when-let* ((value (openui-render--prop key)))
            (when compact (insert " "))
            (if (and context (equal key "body") (stringp value))
                (openui-markdown-insert value)
              (openui-render-child value))))
-       (when-let ((footer (openui-render--prop "footer")))
+       (when-let* ((footer (openui-render--prop "footer")))
          (dolist (key '("price" "button"))
-           (when-let ((value (gethash key footer)))
+           (when-let* ((value (gethash key footer)))
              (when compact (insert " "))
              (openui-render-child value))))
        (when compact (openui-render--insert "]" 'openui-border)))
@@ -652,7 +652,7 @@ Constrain its display to SIZE pixels when provided."
     (pcase (openui-element-type openui-render--element)
       ("Point" (openui-render-line
                 (format "(%s, %s%s)" (openui-render--prop "x") (openui-render--prop "y")
-                        (if-let ((z (openui-render--prop "z"))) (format ", %s" z) ""))))
+                        (if-let* ((z (openui-render--prop "z"))) (format ", %s" z) ""))))
       (_ (dolist (key '("values" "value" "points" "data")) (openui-render--children key))))))
 
 (defconst openui-render--builtin-groups

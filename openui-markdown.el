@@ -33,7 +33,7 @@
       (let ((offset 0))
         (while (< offset (length styled))
           (let ((end (or (next-single-property-change offset 'face styled) (length styled))))
-            (when-let ((face (get-text-property offset 'face styled)))
+            (when-let* ((face (get-text-property offset 'face styled)))
               (add-face-text-property (+ start offset) (+ start end) face))
             (setq offset end)))))
     (add-face-text-property start (point) 'openui-code t)))

@@ -114,7 +114,7 @@ Optional STATE supplies state declarations written after the tree."
              (cl-labels ((render (form) (expression form locals)))
                (pcase (car expr)
                  ('literal (value (nth 1 expr)))
-                 ('ref (if-let ((local (assoc (nth 1 expr) locals))) (value (cdr local)) (nth 1 expr)))
+                 ('ref (if-let* ((local (assoc (nth 1 expr) locals))) (value (cdr local)) (nth 1 expr)))
                  ('array (concat "[" (mapconcat #'render (cdr expr) ", ") "]"))
                  ('object (concat "{" (mapconcat (lambda (item)
                                                     (concat (openui--serialize-key (car item)) ": "

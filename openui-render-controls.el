@@ -38,7 +38,7 @@
 
 (defun openui-render--read-field ()
   "Read the current component's value from the runtime."
-  (when-let ((field (openui-element-field openui-render--element)))
+  (when-let* ((field (openui-element-field openui-render--element)))
     (openui-runtime-read-field openui-render--runtime field openui-render--form)))
 
 (defun openui-render--field-error (runtime field form)
@@ -166,7 +166,7 @@ display width when used in an aligned column."
   "Read a choice for field ID with TITLE from label-value pairs CHOICES."
   (when choices
     (let ((label (completing-read (concat title " ") choices nil t)))
-      (when-let ((entry (assoc label choices)))
+      (when-let* ((entry (assoc label choices)))
         (openui-render--write id (cdr entry))))))
 
 (defun openui-render--select ()
@@ -182,13 +182,13 @@ display width when used in an aligned column."
     (openui-render--insert (concat label " ") 'openui-heading)
     (openui-render-button (format "[%s]" current)
                           (list #'openui-render--choose openui-render--id label choices) label
-                          (when-let ((size (openui-render--size-face (openui-render--prop "size"))))
+                          (when-let* ((size (openui-render--size-face (openui-render--prop "size"))))
                             (list 'button size)))
     (openui-render--end-line)))
 
 (defun openui-render--change-selection (id key multiple object)
   "Change option KEY at ID, allowing MULTIPLE values or an OBJECT of booleans."
-  (when-let ((found (openui-runtime-find openui-view--runtime id #'openui-element-field)))
+  (when-let* ((found (openui-runtime-find openui-view--runtime id #'openui-element-field)))
     (let* ((field (openui-element-field (car found)))
            (value (openui-runtime-read-field openui-view--runtime field (cdr found)))
            (items (cond ((vectorp value) (append value nil))
@@ -212,7 +212,7 @@ display width when used in an aligned column."
          (current (openui-render--read-field)))
     (openui-render-line (openui-render--field-label) 'openui-heading)
     (seq-doseq (item (openui-render--prop "items"))
-      (when-let ((props (openui-render--props item)))
+      (when-let* ((props (openui-render--props item)))
         (let* ((key (gethash (if object "name" "value") props))
                (title (or (gethash "label" props) (gethash "title" props) key))
                (detail (or (gethash "description" props) (gethash "subtitle" props)))
@@ -234,7 +234,7 @@ display width when used in an aligned column."
 (defun openui-render--slide (id index min max amount &optional absolute)
   "Adjust slider ID at INDEX by AMOUNT, bounded by MIN and MAX.
 When ABSOLUTE is non-nil, use AMOUNT as the new value."
-  (when-let ((found (openui-runtime-find openui-view--runtime id #'openui-element-field)))
+  (when-let* ((found (openui-runtime-find openui-view--runtime id #'openui-element-field)))
     (let* ((current (openui-runtime-read-field openui-view--runtime
                                                (openui-element-field (car found)) (cdr found)))
            (values (if (and (vectorp current) (> (length current) index))
@@ -306,7 +306,7 @@ STEP sets the spacing when DISCRETE is non-nil.  Start with CURRENT."
     ((or "Input" "TextArea" "DatePicker") (openui-render--text-field))
     (_ (openui-render--choices)))
   (openui-render-line
-   (when-let ((field (openui-element-field openui-render--element)))
+   (when-let* ((field (openui-element-field openui-render--element)))
      (openui-render--field-error openui-render--runtime field openui-render--form))
    'openui-error))
 

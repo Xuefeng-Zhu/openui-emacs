@@ -368,14 +368,17 @@ Validate enumerated values only when FINAL is non-nil."
 (defconst openui--regexp-shorthands
   '((?d (?0 . ?9))
     (?w (?0 . ?9) (?A . ?Z) (?_ . ?_) (?a . ?z))
-    (?s (?\t . ?\r) (?\s . ?\s)))
+    ;; ECMAScript WhiteSpace and LineTerminator code points.
+    (?s (?\t . ?\r) (?\s . ?\s) (?\u00a0 . ?\u00a0) (?\u1680 . ?\u1680)
+        (?\u2000 . ?\u200a) (?\u2028 . ?\u2029) (?\u202f . ?\u202f)
+        (?\u205f . ?\u205f) (?\u3000 . ?\u3000) (?\ufeff . ?\ufeff)))
   "Character ranges for ECMAScript regexp shorthands.")
 
 (defun openui--regexp-class (pattern start)
   "Translate the class in PATTERN at START and return regexp and end index."
   (let* ((at (1+ start)) (size (length pattern))
          (negated (and (< at size) (= (aref pattern at) ?^)))
-         (members (make-char-table nil)) ranges)
+         (members (make-char-table nil 'excluded)))
     (when negated (cl-incf at))
     (cl-labels ((take ()
                   (let ((char (aref pattern at)))
@@ -410,12 +413,19 @@ Validate enumerated values only when FINAL is non-nil."
               (set-char-table-range members (cons first last) t)))
            (t (set-char-table-range members first t))))))
     (when (= at size) (signal 'invalid-regexp '("Unclosed character class")))
-    ;; Emacs reuses the cons cells passed to the callback.
-    (map-char-table (lambda (range member)
-                      (when member (push (if (consp range) (cons (car range) (cdr range)) range) ranges)))
-                    members)
-    (let ((form (cons 'any ranges)))
-      (cons (rx-to-string (if negated (list 'not form) form) t) at))))
+    ;; Ranges from ASCII to raw bytes can skip non-ASCII Unicode in Emacs.
+    ;; If the set reaches `max-char', describe it by its excluded ranges.
+    (let* ((tail (aref members (max-char)))
+           (complement (if (eq tail t) (not negated) negated))
+           ranges)
+      (map-char-table (lambda (range member)
+                        (unless (eq member tail)
+                          ;; Emacs reuses the range cons in the callback.
+                          (push (if (consp range) (cons (car range) (cdr range)) range)
+                                ranges)))
+                      members)
+      (let ((form (cons 'in ranges)))
+        (cons (rx-to-string (if complement (list 'not form) form) t) at)))))
 
 (defun openui--regexp-control (char)
   "Translate an escaped regexp control CHAR to its character code."

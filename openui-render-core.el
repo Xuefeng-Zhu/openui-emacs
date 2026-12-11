@@ -199,7 +199,7 @@ Renderers can insert attributed text and call this function in any order."
 
 (defun openui-render--activate (id)
   "Activate the current component with occurrence ID."
-  (when-let ((element (openui-runtime-find openui-view--runtime id)))
+  (when-let* ((element (openui-runtime-find openui-view--runtime id)))
     (openui-runtime-activate openui-view--runtime (car element) (cdr element))))
 
 (defun openui-render--button-caption (element)

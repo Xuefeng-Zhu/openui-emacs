@@ -67,7 +67,7 @@
   "Format NAME and its SIGNATURE in LIBRARY with DESCRIPTION."
   (openui-prompt--line
    (concat name "(" (openui-prompt--params signature library) ")"
-           (when-let ((returns (openui-signature-returns signature)))
+           (when-let* ((returns (openui-signature-returns signature)))
              (concat " → " (openui-prompt--type returns library))))
    description))
 
@@ -84,7 +84,7 @@
                     (hash-table-values components))
       (push "Props marked `$binding<type>` accept a `$variable` reference for two-way binding." lines))
     (cl-labels ((add (name)
-                  (when-let ((sig (and (not (gethash name seen)) (gethash name components))))
+                  (when-let* ((sig (and (not (gethash name seen)) (gethash name components))))
                     (puthash name t seen)
                     (push (openui-prompt--signature
                            name sig library
@@ -147,7 +147,7 @@ Include tool actions when TOOLS is non-nil."
       (pcase (openui--get schema "type")
         ("object"
          (let ((object (openui-object)))
-           (when-let ((props (gethash "properties" schema)))
+           (when-let* ((props (gethash "properties" schema)))
              (maphash (lambda (key value) (puthash key (openui-prompt--tool-default value) object))
                       props))
            object))
