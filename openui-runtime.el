@@ -19,7 +19,8 @@
   library program source frame state defaults state-overrides
   forms field-errors functions provider tools work enabled dismissals
   on-event on-errors last-errors interaction-errors render-error last-view
-  schedule collate listeners event-listeners epoch updating dirty closed)
+  schedule collate listeners event-listeners epoch updating dirty closed
+  reference-cache dependents)
 
 (cl-defstruct openui--work
   "Lifecycle of a single query or mutation."
@@ -173,8 +174,12 @@ Return a function that removes the subscription."
   (let* ((program (openui-runtime-program runtime)) (entry (openui-program-entry program))
          (evaluator (openui--runtime-evaluator runtime))
          (statement (and entry (gethash entry (openui-program-statements program))))
-         (result (and statement (eq (openui-statement-kind statement) 'value)
-                      (openui--reference evaluator entry (make-openui--context :statement entry))))
+         (result (when (and statement (eq (openui-statement-kind statement) 'value))
+                   (setf (openui--evaluator-reference-cache evaluator)
+                         (openui-runtime-reference-cache runtime))
+                   (unwind-protect
+                       (openui--reference evaluator entry (make-openui--context :statement entry))
+                     (setf (openui--evaluator-reference-cache evaluator) nil))))
          (root (and (openui-element-p result) result))
          (errors (copy-sequence (openui-program-errors program)))
          (tools (openui-object)))
@@ -296,6 +301,50 @@ Return a function that removes the subscription."
          (puthash name value (openui-runtime-state runtime))))
      defaults)))
 
+(defun openui--sync-reference-cache (runtime program)
+  "Invalidate branches of RUNTIME that depend on modified statements in PROGRAM."
+  (let* ((old-program (openui-runtime-program runtime))
+         (reads (openui-program-references program))
+         (old-reads (and (openui-runtime-dependents runtime) (openui-program-references old-program)))
+         (old (openui-program-statements old-program))
+         (new (openui-program-statements program)))
+    (if (or (openui-program-final program) (not reads))
+        (setf (openui-runtime-reference-cache runtime) nil (openui-runtime-dependents runtime) nil)
+      (let ((dependents (or (openui-runtime-dependents runtime)
+                            (setf (openui-runtime-dependents runtime) (openui-object))))
+            ;; A host callback can load a program while the old frame is evaluating.
+            (cache (if (and (not (openui-runtime-updating runtime))
+                            (openui-runtime-reference-cache runtime))
+                       (openui-runtime-reference-cache runtime)
+                     (setf (openui-runtime-reference-cache runtime) (openui-object))))
+            (dirty (openui-object)) pending)
+        (when old-reads
+          (maphash
+           (lambda (name statement)
+             (unless (eq statement (gethash name new))
+               (push name pending)
+               (dolist (ref (gethash name old-reads))
+                 (when-let ((users (gethash ref dependents)))
+                   (remhash name users)
+                   (when (zerop (hash-table-count users)) (remhash ref dependents))))))
+           old))
+        (maphash
+         (lambda (name statement)
+           (unless (and old-reads (eq statement (gethash name old)))
+             (push name pending)
+             (dolist (ref (gethash name reads))
+               (let ((users (or (gethash ref dependents)
+                                (puthash ref (openui-object) dependents))))
+                 (puthash name t users)))))
+         new)
+        (while pending
+          (let ((name (pop pending)))
+            (unless (gethash name dirty)
+              (puthash name t dirty)
+              (remhash name cache)
+              (when-let ((users (gethash name dependents)))
+                (maphash (lambda (user _) (push user pending)) users)))))))))
+
 (defun openui-runtime-load (runtime source)
   "Mount SOURCE in RUNTIME and return the new frame.
 SOURCE may be program text or an OpenUI program from a streaming parser."
@@ -305,6 +354,7 @@ SOURCE may be program text or an OpenUI program from a streaming parser."
       (setf (openui-runtime-render-error runtime) nil)
       (openui--publish-errors runtime nil))
     (cl-incf (openui-runtime-epoch runtime))
+    (openui--sync-reference-cache runtime program)
     (setf (openui-runtime-source runtime) (and (stringp source) source)
           (openui-runtime-program runtime) program (openui-runtime-interaction-errors runtime) nil)
     (openui--sync-work runtime)
@@ -329,7 +379,9 @@ SOURCE may be program text or an OpenUI program from a streaming parser."
   "Close RUNTIME and invalidate pending callbacks and timers."
   (setf (openui-runtime-closed runtime) t
         (openui-runtime-listeners runtime) nil
-        (openui-runtime-event-listeners runtime) nil)
+        (openui-runtime-event-listeners runtime) nil
+        (openui-runtime-reference-cache runtime) nil
+        (openui-runtime-dependents runtime) nil)
   (cl-incf (openui-runtime-epoch runtime))
   (let ((dismissals (openui-runtime-dismissals runtime)))
     (maphash (lambda (_owner requests)

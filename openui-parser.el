@@ -17,11 +17,11 @@
 (cl-defstruct openui-program
   "A parsed program and the metadata used by the runtime and editor."
   statements order entry errors unresolved orphans incomplete final
-  state-names query-deps state-reads cyclic-queries)
+  state-names query-deps state-reads cyclic-queries references)
 
 (cl-defstruct (openui-parser (:constructor openui--make-parser))
   "Streaming parser with a reusable cache of complete statements."
-  library bytes prefix statements order compiled finished
+  library bytes prefix statements order compiled finished tail
   (decoded "") (decoded-bytes 0) (prepared-bytes 0) (plain-prefix "") (plain-tail ""))
 
 (cl-defstruct openui--reader
@@ -269,14 +269,17 @@ Return the visited statements and unresolved references."
                                         (eq (openui-statement-kind (gethash name statements)) 'value))
                                       order)))
          (pending (mapcar #'list roots))
-         (active (openui-object)) (reached (openui-object)) missing)
+         (active (openui-object)) (reached (openui-object))
+         (reported (openui-object)) missing)
     (while pending
       (pcase-let* ((`(,name . ,finish) (pop pending))
                    (statement (gethash name statements)))
         (cond
          (finish (remhash name active))
          ((or (not statement) (gethash name active))
-          (unless (openui--state-name-p name) (cl-pushnew name missing :test #'equal)))
+          (unless (or (openui--state-name-p name) (gethash name reported))
+            (puthash name t reported)
+            (push name missing)))
          ((not (gethash name reached))
           (puthash name t active)
           (puthash name t reached)
@@ -598,7 +601,7 @@ UNFINISHED-STATE pairs a pending statement with its trailing state token."
          :statements compiled :order order :entry entry :errors (nreverse errors)
          :unresolved (cdr reachable) :orphans (nreverse orphans) :incomplete incomplete
          :final final :state-names (nreverse state-names) :query-deps query-deps
-         :state-reads state-reads :cyclic-queries (car cycles))))))
+         :state-reads state-reads :cyclic-queries (car cycles) :references reads)))))
 
 ;;;###autoload
 (defun openui-parser-create (&optional library)
@@ -647,20 +650,26 @@ Use FINAL when deciding whether to expose a partial byte or marker."
                  (or (string-empty-p prefix)
                      (not (string-match-p "\\`[ \t\r\n]*[?]" (substring source (length prefix))))))
       (setf (openui-parser-statements parser) (openui-object)
-            (openui-parser-order parser) nil)
+            (openui-parser-order parser) nil
+            (openui-parser-tail parser) nil)
       (setq prefix ""))
     (let* ((scan (openui--scan-source (substring source (length prefix))
                                       (openui-parser-library parser)))
            (statements (openui-parser-statements parser))
            (order (openui-parser-order parser))
            (tail (openui--scan-tail scan)) (incomplete (openui--scan-incomplete scan))
+           (previous-tail (openui-parser-tail parser))
            unfinished-state)
       (dolist (statement (openui--scan-completed scan))
+        ;; Advancing the scan past the pending statement can leave its syntax intact.
+        (when (equal statement previous-tail) (setq statement previous-tail))
         (let ((name (openui-statement-name statement)))
           (unless (gethash name statements) (push name order))
           (puthash name statement statements)))
+      (when (equal tail previous-tail) (setq tail previous-tail))
       (setf (openui-parser-prefix parser) (substring source 0 (+ (length prefix) (openui--scan-consumed scan)))
-            (openui-parser-order parser) order)
+            (openui-parser-order parser) order
+            (openui-parser-tail parser) tail)
       (when (and tail (or final (not incomplete) (not (gethash (openui-statement-name tail) statements))))
         (when-let ((name (and (not final) (openui--scan-trailing-state scan))))
           (when (string-suffix-p name decoded)
@@ -716,6 +725,7 @@ after finishing starts a new stream."
           (openui-parser-prepared-bytes parser) 0
           (openui-parser-plain-prefix parser) "" (openui-parser-plain-tail parser) ""
           (openui-parser-order parser) nil (openui-parser-statements parser) (openui-object)
+          (openui-parser-tail parser) nil
           (openui-parser-finished parser) nil))
   (setf (openui-parser-bytes parser)
         (concat (openui-parser-bytes parser) (openui--source-bytes chunk)))

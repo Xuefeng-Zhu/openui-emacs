@@ -590,6 +590,70 @@
       (should (equal (openui--get (gethash "params" event) "context") "scores"))
       (should-not (string-match-p "Save Changes" (buffer-string))))))
 
+(ert-deftest openui-view-stream-reuses-unaffected-forward-reference-branches ()
+  (let* ((runtime (openui-runtime-create))
+         (parser (openui-parser-create))
+         (buffer (openui-view-mount runtime))
+         (source (concat "root = Stack([field, kept, mirror, middle, tail])\n"
+                         "field = Input(\"name\", \"Name\", \"text\", null, $value)\n"
+                         "kept = TextContent(\"Kept \" + @Count([1]))\n"
+                         "mirror = TextContent(value)\n"
+                         "value = $value\n"
+                         "middle = TextContent(detail)\n"
+                         "detail = pending\n"))
+         (chunks '("tail = TextContent(\"Tail\")\n" "pending = \"Middle\"\n"
+                   "detail = replacement\nreplacement = \"Updated\"\n"
+                   "pending = \"Unused\"\n")))
+    (unwind-protect
+        (with-current-buffer buffer
+          (openui-runtime-load runtime (openui-parser-push parser source))
+          (openui-view-edit-field (widget-field-start (openui-render-test--field "field")) "typed")
+          (let ((mirror (car (openui-runtime-find runtime "mirror"))))
+            (should (equal (gethash "text" (openui-element-props mirror)) "typed")))
+          (let ((widget (openui-render-test--field "field"))
+                (kept (car (openui-runtime-find runtime "kept"))))
+            (cl-loop for chunk in (butlast chunks)
+                     for text in '("Tail" "Middle" "Updated")
+                     do (openui-runtime-load runtime (openui-parser-push parser chunk))
+                     do (openui-render-test--search text)
+                     do (should (eq kept (car (openui-runtime-find runtime "kept"))))
+                     do (should (eq widget (openui-render-test--field "field"))))
+            (let ((middle (car (openui-runtime-find runtime "middle"))))
+              (openui-runtime-load runtime (openui-parser-push parser (car (last chunks))))
+              (should (eq middle (car (openui-runtime-find runtime "middle")))))
+            (openui-runtime-load runtime (openui-parser-finish parser))
+            (should (eq widget (openui-render-test--field "field")))
+            (should (equal (widget-value widget) "typed"))
+            (let* ((batch (openui-runtime-create nil :state (openui-object "$value" "typed")))
+                   (frame (openui-runtime-load batch (concat source (string-join chunks)))))
+              (should (openui-json-equal (openui-frame-root frame)
+                                         (openui-frame-root (openui-runtime-frame runtime)))))))
+      (kill-buffer buffer)
+      (openui-runtime-close runtime))))
+
+(ert-deftest openui-stream-host-callback-can-load-a-new-snapshot ()
+  (let* ((library (openui-library-load
+                   (expand-file-name "fixtures/1.0/library.json" openui-render-test--directory)))
+         (parser (openui-parser-create library))
+         runtime loaded)
+    (setq runtime
+          (openui-runtime-create
+           library :functions
+           (openui-object "Upper" (lambda (_)
+                                    (unless loaded
+                                      (setq loaded t)
+                                      (openui-runtime-load
+                                       runtime (openui-parser-push parser "leaf = Text(\"New\")\n")))
+                                    "CALLBACK"))))
+    (unwind-protect
+        (progn
+          (openui-runtime-load
+           runtime (openui-parser-push parser (concat "root = Stack([Text(@Upper(\"callback\")), leaf])\n"
+                                                     "leaf = Text(\"Old\")\n")))
+          (let ((leaf (car (openui-runtime-find runtime "leaf"))))
+            (should (equal (gethash "text" (openui-element-props leaf)) "New"))))
+      (openui-runtime-close runtime))))
+
 (ert-deftest openui-view-streaming-keeps-widget-point-window-and-panel ()
   (let* ((runtime (openui-runtime-create))
          (parser (openui-parser-create))

@@ -12,7 +12,10 @@
 
 (cl-defstruct openui--evaluator
   "Inputs and diagnostics for one evaluation."
-  library program state functions tool-result defaults collate errors)
+  library program state functions tool-result defaults collate errors reference-cache)
+
+(defvar openui--reference-status nil
+  "Track whether a reference evaluation is `cacheable' or `volatile'.")
 
 (cl-defstruct openui--context
   "Statement, environment and source path of an evaluation."
@@ -305,6 +308,25 @@
 
 (defun openui--reference (evaluator name context)
   "Resolve NAME in CONTEXT using EVALUATOR."
+  (let ((cache (openui--evaluator-reference-cache evaluator)))
+    (if (or (not cache) (openui--context-locals context))
+        (openui--resolve-reference evaluator name context)
+      (let* ((occurrences (gethash name cache))
+             (previous (if occurrences (gethash context occurrences 'uncached) 'uncached)))
+        (if (not (eq previous 'uncached)) previous
+          (let (value status)
+            (let ((openui--reference-status 'cacheable))
+              (setq value (openui--resolve-reference evaluator name context)
+                    status openui--reference-status))
+            (if (eq status 'volatile)
+                (when openui--reference-status (setq openui--reference-status 'volatile))
+              ;; Occurrences have distinct component identities and cycle guards.
+              (puthash context value (or (gethash name cache)
+                                         (puthash name (openui-object) cache))))
+            value))))))
+
+(defun openui--resolve-reference (evaluator name context)
+  "Evaluate the statement or local NAME in EVALUATOR and CONTEXT."
   (let ((statements (openui-program-statements (openui--evaluator-program evaluator)))
         (active (openui--context-active context)) value)
     (while name
@@ -314,9 +336,11 @@
         (cond
          (local (setq value (cdr local)))
          ((openui--state-name-p current)
+          (when openui--reference-status (setq openui--reference-status 'volatile))
           (setq value (gethash current (openui--evaluator-state evaluator) :null)))
          ((or (not stmt) (member current active)))
          ((openui--tool-p stmt)
+          (when openui--reference-status (setq openui--reference-status 'volatile))
           (setq value (if-let ((result (openui--evaluator-tool-result evaluator)))
                           (funcall result current) :null)))
          (t
@@ -517,7 +541,12 @@ Use COMPONENT to select the schema for a component parameter."
 
 (defun openui--eval-call (evaluator expr context)
   "Evaluate call EXPR in CONTEXT using EVALUATOR."
-  (let ((name (nth 1 expr)) (args (nth 3 expr)))
+  (let ((name (nth 1 expr)) (args (nth 3 expr))
+        (collate (openui--evaluator-collate evaluator)))
+    (when (and openui--reference-status
+               (or (not (member name openui--builtins))
+                   (and collate (equal name "Sort"))))
+      (setq openui--reference-status 'volatile))
     (cond
      ((equal name "Each")
       (let ((items (openui--value evaluator (nth 0 args) context))
@@ -531,7 +560,7 @@ Use COMPONENT to select the schema for a component parameter."
         (vconcat (nreverse out))))
      ((member name openui--builtins)
       (openui--builtin name (mapcar (lambda (arg) (or (openui--value evaluator arg context) :null)) args)
-                       (openui--evaluator-collate evaluator)))
+                       collate))
      ((openui--evaluator-defaults evaluator) :null)
      ((equal name "Action")
       (let ((actions (openui--value evaluator (car args) context)) steps)
