@@ -51,11 +51,12 @@
 
 (defun openui-render--chart-description (kind props data)
   "Describe chart KIND using PROPS and normalized DATA."
-  (let ((labels (append (gethash "labels" props) nil)))
+  (let ((labels (append (gethash "labels" props) nil))
+        (axes (openui-render--chart-axis-labels props)))
     (string-join
      (delq nil
            (cons (openui-render--chart-title kind)
-                 (append (list (gethash "xLabel" props) (gethash "yLabel" props))
+                 (append axes
                          (mapcar
                           (lambda (series)
                             (let ((name (car series))
@@ -67,9 +68,19 @@
                                                                                  (nth 2 value)))
                                                          (label (format "%s %s" label value))
                                                          (t (format "%d: %s" index value))))))
-                              (string-join (delq nil (cons (unless (string-empty-p name) name) values)) ", ")))
+                              (string-join
+                               (delq nil (cons (unless (or (string-empty-p name)
+                                                           (and (null (cdr data)) (member name axes)))
+                                                 name)
+                                               values))
+                               ", ")))
                           data))))
      ". ")))
+
+(defun openui-render--chart-axis-labels (props)
+  "Return the nonempty, distinct axis labels in PROPS."
+  (delete-dups (seq-filter (lambda (label) (and (stringp label) (not (string-empty-p label))))
+                           (list (gethash "xLabel" props) (gethash "yLabel" props)))))
 
 (defun openui-render--sparkline (values)
   "Return a Unicode sparkline (or ASCII) for VALUES."
@@ -84,12 +95,13 @@
 
 (defun openui-render--chart-terminal (kind props data)
   "Insert a terminal chart for KIND, PROPS, and DATA."
-  (let ((labels (append (gethash "labels" props) nil)))
-    (openui-render-line (openui-render--chart-title kind) 'openui-heading)
-    (openui-render-line (gethash "xLabel" props) 'openui-muted)
-    (openui-render-line (gethash "yLabel" props) 'openui-muted)
+  (let ((labels (append (gethash "labels" props) nil))
+        (axes (openui-render--chart-axis-labels props)))
+    (dolist (axis axes)
+      (openui-render-line axis 'openui-muted))
     (dolist (series data)
-      (openui-render-line (car series) 'openui-heading)
+      (unless (and (null (cdr data)) (member (car series) axes))
+        (openui-render-line (car series) 'openui-heading))
       (let ((values (cdr series)))
         (cond
          ((equal kind "ScatterChart")

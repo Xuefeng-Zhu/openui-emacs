@@ -254,6 +254,13 @@
     (openui-render-test--view
         "root = BarChart([\"Jan\", \"Feb\"], [Series(\"Sales\", [2, -4])])"
       (should (string-match-p "Jan" (buffer-string))))
+    (openui-render-test--view
+        (concat "root = BarChart([\"Monday\"], [Series(\"Number of Coffees Sold\", [120])], "
+                "\"grouped\", \"Day\", \"Number of Coffees Sold\")")
+      (should-not (string-match-p "^Bar chart$" (buffer-string)))
+      (should (= 1 (how-many "Number of Coffees Sold" (point-min) (point-max))))
+      (let ((description (get-text-property (point-min) 'openui-description)))
+        (should (equal description "Bar chart. Day. Number of Coffees Sold. Monday 120"))))
     (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
               ((symbol-function 'svg-image) (lambda (dom &rest _) (setq svg dom) '(image :type svg))))
       (openui-render-test--view source
