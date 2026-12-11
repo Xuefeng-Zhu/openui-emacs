@@ -97,6 +97,14 @@
       (should (button-at (openui-render-test--search "https://example.org")))
       (should-not (string-match-p "\\*\\*Headline\\*\\*" (buffer-string))))))
 
+(ert-deftest openui-view-code-block-fontifies-known-languages ()
+  (openui-render-test--view "root = CodeBlock(\"elisp\", \"(defun hello () nil)\")"
+    (let ((faces (get-text-property (openui-render-test--search "hello") 'face)))
+      (should (memq 'font-lock-function-name-face faces))
+      (should (memq 'openui-code faces))))
+  (openui-render-test--view "root = CodeBlock(\"unknown-language\", \"raw code\")"
+    (should (eq (get-text-property (openui-render-test--search "raw code") 'face) 'openui-code))))
+
 (ert-deftest openui-view-table-buttons-activate-the-sorted-row ()
   (openui-render-test--view
       (concat "root = Table([Col(\"Priority\", [20, 3], \"number\"), "

@@ -158,7 +158,9 @@ Use a recessed border when SUNK is non-nil."
   (openui-render--box
    (lambda ()
      (openui-render-line (openui-render--prop "language") 'openui-heading)
-     (openui-render-line (openui-render--prop "codeString") 'openui-code))))
+     (openui-markdown--code (openui-render--prop "codeString" "")
+                           (openui-render--prop "language"))
+     (openui-render--end-line))))
 
 (defun openui-render--callout ()
   "Draw a callout with its tone and description."

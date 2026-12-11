@@ -7,6 +7,37 @@
 
 (require 'openui-render-core)
 
+(defconst openui-markdown--code-modes
+  '(("bash" . sh-mode) ("c" . c-mode) ("cpp" . c++-mode)
+    ("css" . css-mode) ("elisp" . emacs-lisp-mode) ("html" . html-mode)
+    ("java" . java-mode) ("javascript" . js-mode) ("js" . js-mode)
+    ("json" . js-mode) ("latex" . latex-mode) ("lisp" . lisp-mode)
+    ("py" . python-mode) ("python" . python-mode) ("sh" . sh-mode)
+    ("shell" . sh-mode) ("sql" . sql-mode) ("xml" . nxml-mode))
+  "Built-in major modes used to fontify known code languages.")
+
+(defun openui-markdown--code (code language)
+  "Insert CODE with native syntax faces for LANGUAGE when available."
+  (let* ((mode (cdr (assoc-string (or language "") openui-markdown--code-modes t)))
+         (styled
+          (when mode
+            (with-temp-buffer
+              (insert code)
+              (let ((enable-local-variables nil) (enable-local-eval nil))
+                (delay-mode-hooks (funcall mode)))
+              (font-lock-ensure)
+              (buffer-string))))
+         (start (point)))
+    (insert (substring-no-properties code))
+    (when styled
+      (let ((offset 0))
+        (while (< offset (length styled))
+          (let ((end (or (next-single-property-change offset 'face styled) (length styled))))
+            (when-let ((face (get-text-property offset 'face styled)))
+              (add-face-text-property (+ start offset) (+ start end) face))
+            (setq offset end)))))
+    (add-face-text-property start (point) 'openui-code t)))
+
 (defconst openui-markdown--inline
   (rx (or (seq "`" (group (+ (not (in "`\n")))) "`")
           (seq "[" (group (+ (not (in "]\n")))) "]("
