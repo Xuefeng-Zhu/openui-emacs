@@ -146,7 +146,7 @@ Refresh SECTION if the image belongs to an embedded view."
         ('nil (cl-pushnew source openui-render--image-requests :test #'equal) nil)
         ((or :pending :failed) nil)
         (image image)))
-     ((string-match (rx string-start "data:image/" (+ (not (any ";,"))) ";base64," (group (+ nonl))) source)
+     ((string-match (rx string-start "data:image/" (+ (not (in ";,"))) ";base64," (group (+ nonl))) source)
       (ignore-errors (create-image (base64-decode-string (match-string 1 source)) nil t)))
      (t (ignore-errors (create-image source))))))
 

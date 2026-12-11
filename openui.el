@@ -2,6 +2,7 @@
 
 ;; Copyright (C) 2026 Xuefeng Zhu
 ;; Author: Xuefeng Zhu <frankzhu94@gmail.com>
+;; URL: https://github.com/Xuefeng-Zhu/openui-emacs
 ;; Version: 0.1.0
 ;; Package-Requires: ((emacs "29.1"))
 ;; Keywords: languages, hypermedia
@@ -22,11 +23,12 @@
 
 (autoload 'openui-chat "openui-chat" "Open a native OpenUI conversation." t)
 
-(autoload 'openui-chat-offline
-  (expand-file-name "examples/chat-offline" openui--package-directory)
+;;;###autoload
+(autoload 'openui-chat-offline "examples/chat-offline"
   "Replay a recorded completion in an OpenUI chat." t)
 
-(autoload 'openui-demo (expand-file-name "examples/demo" openui--package-directory)
+;;;###autoload
+(autoload 'openui-demo "examples/demo"
   "Replay a bundled OpenUI response into an interactive view." t)
 
 (provide 'openui)

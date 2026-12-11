@@ -8,13 +8,13 @@
 (require 'openui-render-core)
 
 (defconst openui-markdown--inline
-  (rx (or (seq "`" (group (+ (not (any "`\n")))) "`")
-          (seq "[" (group (+ (not (any "]\n")))) "]("
-               (group (+ (not (any ")\n")))) ")")
-          (seq "**" (group (+ (not (any "*\n")))) "**")
-          (seq "__" (group (+ (not (any "_\n")))) "__")
-          (seq "*" (group (+ (not (any "*\n")))) "*")
-          (seq "_" (group (+ (not (any "_\n")))) "_")))
+  (rx (or (seq "`" (group (+ (not (in "`\n")))) "`")
+          (seq "[" (group (+ (not (in "]\n")))) "]("
+               (group (+ (not (in ")\n")))) ")")
+          (seq "**" (group (+ (not (in "*\n")))) "**")
+          (seq "__" (group (+ (not (in "_\n")))) "__")
+          (seq "*" (group (+ (not (in "*\n")))) "*")
+          (seq "_" (group (+ (not (in "_\n")))) "_")))
   "Inline code, link, strong, and emphasis markup.")
 
 (defun openui-markdown--inline (text)
@@ -50,7 +50,7 @@
           (openui-markdown--inline (match-string 1 line))
           (add-face-text-property start (point) 'openui-heading t)
           (insert "\n")))
-       ((string-match (rx string-start (group (* blank)) (any "-+*") (+ blank) (group (* nonl))) line)
+       ((string-match (rx string-start (group (* blank)) (in "-+*") (+ blank) (group (* nonl))) line)
         (insert (match-string 1 line) (openui-render--glyph "• " "- "))
         (openui-markdown--inline (match-string 2 line))
         (insert "\n"))

@@ -63,7 +63,7 @@ LIBRARY defaults to the bundled library.  Return NAME."
                      (puthash library (openui-object) openui-render--custom)))
          (components (openui-library-components library))
          (case-fold-search nil))
-    (unless (and (stringp name) (string-match-p (rx string-start (any "A-Z") (* (any "A-Za-z0-9_")) string-end) name)
+    (unless (and (stringp name) (string-match-p (rx string-start (in "A-Z") (* (in "A-Za-z0-9_")) string-end) name)
                  (not (member name (append '("Action" "Query" "Mutation") openui--builtins openui--actions)))
                  (not (gethash name (openui-library-functions library)))
                  (not (gethash name (openui-library-actions library)))

@@ -222,7 +222,7 @@ with nil at EOF to flush the final event."
 
 (defun openui-llm--curl-quote (text)
   "Quote TEXT for a curl config file value."
-  (concat "\"" (replace-regexp-in-string (rx (any "\\\"")) "\\\\\\&" text) "\""))
+  (concat "\"" (replace-regexp-in-string (rx (in "\\\"")) "\\\\\\&" text) "\""))
 
 (defun openui-llm--curl (request endpoint payload headers)
   "Start curl for REQUEST to ENDPOINT, with PAYLOAD and HEADERS."
@@ -330,7 +330,7 @@ success or an error string.  Return a request for `openui-llm-cancel'."
                (headers '(("Accept" . "text/event-stream") ("Content-Type" . "application/json"))))
           (unless (and (member (url-type base) '("http" "https"))
                        (url-host base) (not (url-user base))
-                       (not (string-match-p (rx (any "?#")) openui-llm-base-url)))
+                       (not (string-match-p (rx (in "?#")) openui-llm-base-url)))
             (error "Set an HTTP or HTTPS base URL for OpenUI completions"))
           (when key
             (unless (and (stringp key) (not (string-match-p (rx cntrl) key)))
