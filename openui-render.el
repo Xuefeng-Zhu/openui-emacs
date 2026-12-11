@@ -472,6 +472,8 @@ Use the same widget notification and runtime binding as keyboard edits."
   "TAB" #'openui-view-next-control
   "<backtab>" #'openui-view-previous-control
   "S-<tab>" #'openui-view-previous-control
+  "<remap> <forward-button>" #'openui-view-next-control
+  "<remap> <backward-button>" #'openui-view-previous-control
   "RET" #'openui-view-activate
   "<return>" #'openui-view-activate
   "d" #'openui-view-toggle-diagnostics
