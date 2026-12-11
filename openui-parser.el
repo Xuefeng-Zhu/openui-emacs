@@ -29,7 +29,7 @@
 
 (cl-defstruct openui--scan
   "Completed statements and a provisional tail from one scan."
-  completed tail consumed incomplete)
+  completed tail consumed incomplete trailing-state)
 
 (defconst openui--brackets '(("(" . ")") ("[" . "]") ("{" . "}"))
   "Matching closing delimiters.")
@@ -185,10 +185,21 @@
                        ((or (openui--value-token-p kind) (equal kind "}"))
                         (while (eq (car branches) 'no) (pop branches)))))
                (push token current))))
-    (let ((incomplete (and (or brackets open-string) t)))
+    (let* ((incomplete (and (or brackets open-string) t))
+           (last (car current))
+           (trailing-state
+            (when (and last (eq (openui--token-kind last) 'state)
+                       (= (openui--token-end last) size))
+              (let ((name (openui--token-value last)))
+                (unless (cl-find-if (lambda (token)
+                                      (and (eq (openui--token-kind token) 'state)
+                                           (equal (openui--token-value token) name)))
+                                    (cdr current))
+                  name)))))
       (dolist (close brackets)
         (push (make-openui--token :kind close :start size :end size) current))
       (make-openui--scan :completed (nreverse completed) :consumed consumed
+                         :trailing-state trailing-state
                          :incomplete incomplete
                          :tail (openui--parse-statement current source size library)))))
 
@@ -482,10 +493,11 @@ for arguments when COMPONENT is non-nil."
              (not (eq (openui-statement-kind target) 'value))
              (memq (car (openui-statement-value target)) '(literal array object))))))
 
-(defun openui--build-program (parser statements order final incomplete has-text)
+(defun openui--build-program (parser statements order final incomplete has-text unfinished-state)
   "Build a program for PARSER from STATEMENTS in ORDER.
 Enable post-stream diagnostics when FINAL is non-nil.
-Use INCOMPLETE and HAS-TEXT to describe the source."
+Use INCOMPLETE and HAS-TEXT to describe the source.
+UNFINISHED-STATE pairs a pending statement with its trailing state token."
   (let* ((library (openui-parser-library parser)) (cache (openui-parser-compiled parser))
          (entry (and (gethash "root" statements) "root"))
          (reads (openui-object)) (compiled (openui-object)) (query-deps (openui-object))
@@ -503,7 +515,10 @@ Use INCOMPLETE and HAS-TEXT to describe the source."
         (when (eq (openui-statement-kind statement) 'state)
           (cl-pushnew name state-names :test #'equal))
         (dolist (ref (aref cached 0))
-          (when (openui--state-name-p ref) (cl-pushnew ref state-names :test #'equal)))))
+          (when (and (openui--state-name-p ref)
+                     (not (and (eq statement (car unfinished-state))
+                               (equal ref (cdr unfinished-state)))))
+            (cl-pushnew ref state-names :test #'equal)))))
     (let* ((reachable (openui--reachable statements order entry reads))
            (reached (car reachable)))
       (dolist (name order)
@@ -551,8 +566,8 @@ Use INCOMPLETE and HAS-TEXT to describe the source."
 
 (defun openui--parser-update (parser final)
   "Update PARSER, treating the pending statement as complete when FINAL."
-  (let* ((source (openui--prepare-source (openui--decode-source (openui-parser-bytes parser) final)
-                                        final))
+  (let* ((decoded (openui--decode-source (openui-parser-bytes parser) final))
+         (source (openui--prepare-source decoded final))
          (prefix (openui-parser-prefix parser)))
     (unless (and (string-prefix-p prefix source)
                  (or (string-empty-p prefix)
@@ -564,7 +579,8 @@ Use INCOMPLETE and HAS-TEXT to describe the source."
                                       (openui-parser-library parser)))
            (statements (openui-parser-statements parser))
            (order (openui-parser-order parser))
-           (tail (openui--scan-tail scan)) (incomplete (openui--scan-incomplete scan)))
+           (tail (openui--scan-tail scan)) (incomplete (openui--scan-incomplete scan))
+           unfinished-state)
       (dolist (statement (openui--scan-completed scan))
         (let ((name (openui-statement-name statement)))
           (unless (gethash name statements) (push name order))
@@ -572,12 +588,15 @@ Use INCOMPLETE and HAS-TEXT to describe the source."
       (setf (openui-parser-prefix parser) (substring source 0 (+ (length prefix) (openui--scan-consumed scan)))
             (openui-parser-order parser) order)
       (when (and tail (or final (not incomplete) (not (gethash (openui-statement-name tail) statements))))
+        (when-let ((name (and (not final) (openui--scan-trailing-state scan))))
+          (when (string-suffix-p name decoded)
+            (setq unfinished-state (cons tail name))))
         (setq statements (copy-hash-table statements))
         (unless (gethash (openui-statement-name tail) statements)
           (push (openui-statement-name tail) order))
         (puthash (openui-statement-name tail) tail statements))
       (openui--build-program parser statements (reverse order) final incomplete
-                             (not (string-blank-p source))))))
+                             (not (string-blank-p source)) unfinished-state))))
 
 (defun openui--parser-snapshot (parser final)
   "Return a snapshot of PARSER, containing parser failures as diagnostics.
