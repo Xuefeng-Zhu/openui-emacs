@@ -1,0 +1,4 @@
+/tests/*
+/scripts/*
+/examples/stream.el
+/openui-pkg.el

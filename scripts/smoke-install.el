@@ -18,6 +18,24 @@
       (should (equal (cons status (and (not (equal status 0)) (buffer-string))) '(0))))
     (buffer-string)))
 
+(defun openui-smoke--copy-checkout (destination)
+  "Copy the package working tree into a local checkout at DESTINATION."
+  (openui-smoke--run "git" "clone" "--shared" "--no-checkout"
+                     openui-smoke--checkout destination)
+  (dolist (file (split-string
+                 (openui-smoke--run "git" "-C" openui-smoke--checkout "ls-files"
+                                    "-z" "--cached" "--others" "--exclude-standard")
+                 "\0" t))
+    (let ((source (expand-file-name file openui-smoke--checkout))
+          (target (expand-file-name file destination)))
+      (when (file-exists-p source)
+        (make-directory (file-name-directory target) t)
+        (copy-file source target t)))))
+
+(defun openui-smoke--clean-output (output)
+  "Assert that package activation reports no problems in OUTPUT."
+  (should-not (string-match-p "\\_<\\(?:redefined\\|error\\|warning\\)\\_>" output)))
+
 (ert-deftest openui-smoke-install-from-checkout ()
   (let* ((default-directory (file-name-as-directory (make-temp-file "openui-install-" t)))
          (checkout (expand-file-name "checkout/"))
@@ -30,20 +48,20 @@
           (setenv "EMACSLOADPATH" nil)
           (setenv "XDG_CONFIG_HOME" (expand-file-name "config"))
           ;; package-vc writes generated files into the linked checkout.
-          (openui-smoke--run "git" "clone" "--shared" "--no-checkout" openui-smoke--checkout checkout)
-          (dolist (file (file-expand-wildcards (expand-file-name "openui*.el" openui-smoke--checkout) t))
-            (copy-file file checkout))
-          (dolist (directory '("examples" "spec"))
-            (copy-directory (expand-file-name directory openui-smoke--checkout)
-                            (expand-file-name directory checkout)))
+          (openui-smoke--copy-checkout checkout)
           (make-directory packages)
-          (openui-smoke--run
-           emacs "-Q" "--batch" "--eval"
-           (prin1-to-string
-            `(progn
-               (require 'package-vc)
-               (setq package-user-dir ,packages package-archives nil)
-               (package-vc-install-from-checkout ,checkout "openui"))))
+          (openui-smoke--clean-output
+           (openui-smoke--run
+            emacs "-Q" "--batch" "--eval"
+            (prin1-to-string
+             `(progn
+                (require 'package-vc)
+                (setq package-user-dir ,packages package-archives nil)
+                (package-vc-install-from-checkout ,checkout "openui")))))
+          (dolist (directory '("tests" "scripts"))
+            (should-not (directory-files-recursively (expand-file-name directory checkout)
+                                                     "\\.elc\\'")))
+          (should-not (file-exists-p (expand-file-name "examples/stream.elc" checkout)))
           (let ((output
                  (openui-smoke--run
                   emacs "-Q" "--batch" "--eval"
@@ -56,6 +74,7 @@
                         (unless (and (commandp command) (autoloadp (symbol-function command)))
                           (error "Missing demo autoload for %s" command))
                         (call-interactively command)))))))
+            (openui-smoke--clean-output output)
             (should (string-match-p "Trail planning" output))
             (should (string-match-p "Your name" output))
             (should (string-match-p "Offline replay +Done" output))

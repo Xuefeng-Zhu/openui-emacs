@@ -481,7 +481,7 @@ for arguments when COMPONENT is non-nil."
     (_ (openui--map-children #'openui--compile-expr expr))))
 
 (defun openui--default-has-host-call-p (expr)
-  "Check EXPR for calls unavailable in a state default."
+  "Check the state default expression EXPR for a host function call."
   (catch 'openui-host-call
     (cl-labels ((visit (node)
                   (when (and (eq (car node) 'call)

@@ -255,6 +255,11 @@ from the local checkout in a temporary profile. Both demo commands autoload
 and print their completed views in batch. The public snapshot at `0382875`
 still needs the renderer commits before the public recipes can install it.
 
+The round 2 install smoke test copies the full package working tree.
+It reproduces the reported duplicate ERT definition without `.elpaignore`.
+The installed package skips compilation of development scripts, tests, and
+the standalone streaming example while retaining both demos and the schema.
+
 Streaming withholds unfinished state tokens from auto-declaration. A mounted
 regression compares both final state and the emitted form snapshot with batch.
 State defaults with host calls evaluate to null, and malformed headers are
