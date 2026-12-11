@@ -78,6 +78,17 @@
       (openui-render-test--press "Count")
       (should (> (openui-render-test--search "a      |") (openui-render-test--search "longer"))))))
 
+(ert-deftest openui-view-text-content-renders-markdown-with-size ()
+  (openui-render-test--view
+      "root = TextContent(\"**Headline**\\n> A quote\\n1. ~~Old~~ <https://example.org>\", \"large-heavy\")"
+    (let ((headline (openui-render-test--search "Headline"))
+          (old (openui-render-test--search "Old")))
+      (should (memq 'bold (get-text-property headline 'face)))
+      (should (memq 'openui-large (get-text-property headline 'face)))
+      (should (equal (car (get-text-property old 'face)) '(:strike-through t)))
+      (should (button-at (openui-render-test--search "https://example.org")))
+      (should-not (string-match-p "\\*\\*Headline\\*\\*" (buffer-string))))))
+
 (ert-deftest openui-view-table-buttons-activate-the-sorted-row ()
   (openui-render-test--view
       (concat "root = Table([Col(\"Priority\", [20, 3], \"number\"), "

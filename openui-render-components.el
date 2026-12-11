@@ -23,23 +23,27 @@
   "Render the child slot KEY of the current component."
   (openui-render-child (openui-render--prop key)))
 
-(defun openui-render--box-edge (top)
-  "Insert the TOP or bottom border of a box."
+(defun openui-render--box-edge (top face)
+  "Insert the TOP or bottom border of a box using FACE."
   (openui-render-line (concat (if top (openui-render--glyph "┌" "+")
                                 (openui-render--glyph "└" "+"))
                               (make-string 30 (string-to-char (openui-render--glyph "─" "-"))))
-                      'openui-border))
+                      face))
 
-(defun openui-render--box (draw &optional clear)
-  "Call DRAW with a box around its contents, unless CLEAR is non-nil."
-  (unless clear (openui-render--box-edge t) (openui-render--save-text))
-  (let ((openui-render--prefix
-         (if clear openui-render--prefix
-           (concat openui-render--prefix
-                   (propertize (openui-render--glyph "│ " "| ") 'face 'openui-border)))))
-    (funcall draw)
-    (openui-render--save-text))
-  (unless clear (openui-render--box-edge nil)))
+(defun openui-render--box (draw &optional clear sunk)
+  "Call DRAW in a box, unless CLEAR is non-nil.
+Use a recessed border when SUNK is non-nil."
+  (let ((face (if sunk 'openui-recessed 'openui-border)))
+    (unless clear
+      (openui-render--box-edge t face)
+      (openui-render--save-text))
+    (let ((openui-render--prefix
+           (if clear openui-render--prefix
+             (concat openui-render--prefix
+                     (propertize (openui-render--glyph "│ " "| ") 'face face)))))
+      (funcall draw)
+      (openui-render--save-text))
+    (unless clear (openui-render--box-edge nil face))))
 
 (defun openui-render--flow (children row gap)
   "Draw CHILDREN in a ROW when their text fits inline, or in a column with GAP."
@@ -65,7 +69,8 @@
                           (equal (openui-render--prop "direction") "row")
                           (if (member (openui-render--prop "gap") '("l" "xl" "2xl")) "\n" "")))
    (or (equal (openui-element-type openui-render--element) "Stack")
-       (equal (openui-render--prop "variant") "clear"))))
+       (equal (openui-render--prop "variant") "clear"))
+   (equal (openui-render--prop "variant") "sunk")))
 
 (defun openui-render--heading ()
   "Draw a heading and its subtitle."
@@ -75,18 +80,23 @@
                       'openui-muted))
 
 (defun openui-render--text-content ()
-  "Draw styled text content."
-  (openui-render-line (openui-render--prop "text")
-                      (pcase (openui-render--prop "size")
-                        ((or "large" "large-heavy") 'openui-heading)
-                        ("small-heavy" 'bold)
-                        ("small" 'openui-muted))))
+  "Draw Markdown content with its text size and weight."
+  (let ((start (point))
+        (face (pcase (openui-render--prop "size")
+                ("small" 'openui-small)
+                ("small-heavy" '(bold openui-small))
+                ("large" 'openui-large)
+                ("large-heavy" '(bold openui-large)))))
+    (openui-markdown-insert (openui-render--prop "text" ""))
+    (dolist (entry (ensure-list face))
+      (add-face-text-property start (point) entry t))))
 
 (defun openui-render--markdown ()
   "Draw Markdown content in its chosen variant."
   (openui-render--box
    (lambda () (openui-markdown-insert (openui-render--prop "textMarkdown")))
-   (not (member (openui-render--prop "variant") '("card" "sunk")))))
+   (not (member (openui-render--prop "variant") '("card" "sunk")))
+   (equal (openui-render--prop "variant") "sunk")))
 
 (defun openui-render--code ()
   "Draw a code block with its language."

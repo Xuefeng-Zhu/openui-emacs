@@ -38,6 +38,18 @@
   "Face for chart marks.")
 (defface openui-image '((t :inherit shadow))
   "Face for text descriptions of images.")
+(defface openui-small '((t :height 0.9))
+  "Face for compact component text.")
+(defface openui-large '((t :height 1.2))
+  "Face for large component text.")
+(defface openui-recessed '((t :inherit shadow :inverse-video t))
+  "Face for the border of a recessed container.")
+
+(defun openui-render--size-face (size)
+  "Return the presentation face for SIZE."
+  (pcase size
+    ((or "xs" "s" "sm" "small" "extra-small") 'openui-small)
+    ((or "l" "xl" "lg" "large") 'openui-large)))
 
 (defvar openui-render--runtime nil)
 (defvar openui-render--frame nil)
