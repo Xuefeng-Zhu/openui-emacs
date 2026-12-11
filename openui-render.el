@@ -174,7 +174,7 @@ LIBRARY defaults to the bundled library.  Return NAME."
         (openui-render--regions nil)
         (openui-render--count 0)
         (openui-render--prefix "")
-        (openui-render--inline nil))
+        (openui-render--inline 'cell))
     (openui-render--flatten element)
     (let ((text (mapconcat
                  (lambda (part)

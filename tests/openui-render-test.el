@@ -203,6 +203,21 @@
       (openui-render-test--press "[Previous]")
       (openui-render-test--search "First"))))
 
+(ert-deftest openui-view-table-pages-and-edits-component-cells ()
+  (openui-render-test--view
+      (concat "root = Table([Col(\"Item\", [field, 2, 3, 4, 5, 6, 7, 8, 9, 10, \"Last row\"])])\n"
+              "$text = \"First row\"\nfield = Input(\"item\", null, null, null, $text)")
+    (let ((widget (openui-render-test--field "field")))
+      (should widget)
+      (openui-view-edit-field (widget-field-start widget) "Edited")
+      (should (equal (gethash "$text" (openui-runtime-state runtime)) "Edited")))
+    (should-not (string-match-p "Last row" (buffer-string)))
+    (openui-render-test--press "[Next page]")
+    (openui-render-test--search "Last row")
+    (should-not (string-match-p "Edited" (buffer-string)))
+    (openui-render-test--press "[Previous page]")
+    (openui-render-test--search "Edited")))
+
 (ert-deftest openui-view-choice-controls-and-editable-cells ()
   (openui-render-test--view
       (concat "root = Stack([choice, checks, radio, slider, sheets])\n"

@@ -15,7 +15,6 @@
 (declare-function openui-view-refresh "openui-render" ())
 (declare-function openui-render--inline-text "openui-render" (element))
 
-(defvar openui-render--display-state nil)
 (defvar openui-render--image-cache nil)
 (defvar openui-view--images nil)
 (defvar openui-render--image-requests nil)

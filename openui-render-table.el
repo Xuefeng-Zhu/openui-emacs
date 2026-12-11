@@ -85,6 +85,10 @@ Both functions receive a row and a column index; CELL also receives its width."
               (action (if (vectorp value) (and (< row (length value)) (aref value row)) value)))
     (openui-runtime-dispatch openui-view--runtime action (cdr match))))
 
+(defun openui-render--table-page (id page)
+  "Show PAGE of the table with occurrence ID."
+  (openui-render--local-set (cons 'table-page id) page))
+
 (defun openui-render--table ()
   "Render a sortable column-oriented table."
   (let* ((columns (vconcat (delq nil (mapcar #'openui-render--props
@@ -96,6 +100,11 @@ Both functions receive a row and a column index; CELL also receives its width."
                                   columns)))
          (count (apply #'max 0 (mapcar #'length values)))
          (rows (and (> count 0) (number-sequence 0 (1- count))))
+         (page-size 10)
+         (pages (max 1 (ceiling count page-size)))
+         (page (min (1- pages) (gethash (cons 'table-page openui-render--id)
+                                        openui-render--display-state 0)))
+         (first (* page page-size))
          (cell (lambda (row column)
                  (when-let ((column (and (< column (length values)) (aref values column))))
                    (when (< row (length column)) (aref column row)))))
@@ -113,13 +122,14 @@ Both functions receive a row and a column index; CELL also receives its width."
                     (let ((column (aref labels index)))
                       (if (< row (length column)) (aref column row) "")))))
     (openui-render--table-grid
-     headers (openui-render--table-sorted
-              rows (lambda (row index)
+     headers (seq-subseq
+              (openui-render--table-sorted rows (lambda (row index)
                      (let ((value (funcall cell row index)))
                        (if (openui-element-p value)
                            (or (openui--get (openui-element-props value) "text")
                                (funcall display row index))
                          value))))
+              first (min count (+ first page-size)))
      (lambda (row index size)
        (let* ((value (funcall cell row index))
               (type (openui--get (aref columns index) "type"))
@@ -127,12 +137,25 @@ Both functions receive a row and a column index; CELL also receives its width."
               (action (and (openui-program-final (openui-frame-program openui-render--frame))
                            (or (openui-action-p value) (stringp (openui--get value "type")))
                            (list #'openui-render--table-action openui-render--id index row))))
-         (if action
-             (progn
-               (openui-render-button label action)
-               (insert (openui-render--table-pad "" (- size (string-width label)))))
-           (insert (openui-render--table-pad label size (equal type "number"))))))
-     (lambda (row index) (string-width (funcall display row index))))))
+         (cond
+          (action
+           (openui-render-button label action)
+           (insert (openui-render--table-pad "" (- size (string-width label)))))
+          ((openui-element-p value)
+           (let ((openui-render--inline 'cell))
+             (openui-render-child value))
+           (insert (openui-render--table-pad "" (- size (string-width label)))))
+          (t (insert (openui-render--table-pad label size (equal type "number")))))))
+     (lambda (row index) (string-width (funcall display row index))))
+    (when (> pages 1)
+      (when (> page 0)
+        (openui-render-button "[Previous page]" (list #'openui-render--table-page openui-render--id (1- page)))
+        (insert "  "))
+      (insert (format "Page %d of %d" (1+ page) pages))
+      (when (< (1+ page) pages)
+        (insert "  ")
+        (openui-render-button "[Next page]" (list #'openui-render--table-page openui-render--id (1+ page))))
+      (insert "\n"))))
 
 (defun openui-render--write-cell (id row column kind value)
   "Write VALUE of KIND in COLUMN of ROW in editable table ID."

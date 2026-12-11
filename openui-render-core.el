@@ -61,6 +61,7 @@
 (defvar openui-render--element nil)
 (defvar openui-render--id nil)
 (defvar openui-render--local nil)
+(defvar openui-render--display-state nil)
 (defvar openui-render--graphic nil)
 (defvar openui-render--width 80)
 (defvar openui-render--inline nil)
@@ -103,7 +104,7 @@
 
 (defun openui-render--end-line ()
   "End the line, or separate consecutive inline items."
-  (insert (if openui-render--inline "  " "\n")))
+  (insert (pcase openui-render--inline ('cell "") ('nil "\n") (_ "  "))))
 
 (defun openui-render-line (value &optional face)
   "Insert VALUE as a display line with optional FACE."
@@ -144,24 +145,28 @@ its arguments.  FACE defaults to the usual button face."
 (defun openui-render--save-text ()
   "Store the accumulated attributed text as a plan fragment."
   (unless (= (point-min) (point-max))
-    (let ((text (buffer-string)))
-      (let ((start 0)
-            (help (if openui-render--element (openui-element-type openui-render--element) "OpenUI")))
-        (while (< start (length text))
-          (let ((end (or (next-single-property-change start 'help-echo text) (length text))))
-            (unless (get-text-property start 'help-echo text)
-              (put-text-property start end 'help-echo help text))
-            (setq start end))))
-      (add-text-properties 0 (length text)
-                           (list 'openui-component openui-render--id
-                                 'line-prefix openui-render--prefix
-                                 'wrap-prefix openui-render--prefix
-                                 'read-only t 'rear-nonsticky t)
-                           text)
-      (push (make-openui-render--part :key (cons openui-render--id
-                                               (cl-incf openui-render--text-index))
-                                     :kind 'text :value text)
-            openui-render--slots))
+    (let ((text (if (eq openui-render--inline 'cell)
+                    (replace-regexp-in-string "[\n\r\t]+" " "
+                                              (string-trim-right (buffer-string) "[\n\r]+"))
+                  (buffer-string))))
+      (unless (string-empty-p text)
+        (let ((start 0)
+              (help (if openui-render--element (openui-element-type openui-render--element) "OpenUI")))
+          (while (< start (length text))
+            (let ((end (or (next-single-property-change start 'help-echo text) (length text))))
+              (unless (get-text-property start 'help-echo text)
+                (put-text-property start end 'help-echo help text))
+              (setq start end))))
+        (add-text-properties 0 (length text)
+                             (list 'openui-component openui-render--id
+                                   'line-prefix openui-render--prefix
+                                   'wrap-prefix openui-render--prefix
+                                   'read-only t 'rear-nonsticky t)
+                             text)
+        (push (make-openui-render--part :key (cons openui-render--id
+                                                 (cl-incf openui-render--text-index))
+                                       :kind 'text :value text)
+              openui-render--slots)))
     (erase-buffer)))
 
 (defun openui-render-child (value)
