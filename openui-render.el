@@ -473,7 +473,7 @@ The host owns the runtime and must close it when the buffer is discarded."
     (openui-view--receive frame)))
 
 (defun openui-view--resize (window)
-  "Reflow a standalone OpenUI view when its primary WINDOW changes width."
+  "Reflow a standalone OpenUI view after a width change in its primary WINDOW."
   (when (and openui-view--runtime openui-view--plan
              (eq window (get-buffer-window (current-buffer)))
              (/= (window-body-width window) (openui-view--plan-width openui-view--plan)))
