@@ -34,7 +34,8 @@
 
 (defun openui-smoke--clean-output (output)
   "Assert that package activation reports no problems in OUTPUT."
-  (should-not (string-match-p "\\_<\\(?:redefined\\|error\\|warning\\)\\_>" output)))
+  (let ((case-fold-search t))
+    (should-not (string-match-p "\\_<\\(?:redefined\\|error\\|warning\\)\\_>" output))))
 
 (ert-deftest openui-smoke-readme-checkout-starts-in-an-empty-directory ()
   (with-temp-buffer
@@ -61,6 +62,9 @@
           (setenv "XDG_CONFIG_HOME" (expand-file-name "config"))
           ;; package-vc writes generated files into the linked checkout.
           (openui-smoke--copy-checkout checkout)
+          (dolist (file '("tests/openui-llm-test.el" "tests/openui-chat-test.el"
+                          "scripts/bench-stream.el" "scripts/smoke-install.el" "examples/stream.el"))
+            (should (file-regular-p (expand-file-name file checkout))))
           (make-directory packages)
           (openui-smoke--clean-output
            (openui-smoke--run
@@ -82,6 +86,10 @@
                       (require 'package)
                       (setq package-user-dir ,packages)
                       (package-initialize)
+                      (let ((library (locate-library "openui")))
+                        (unless (and (package-installed-p 'openui) library
+                                     (file-in-directory-p library ,checkout))
+                          (error "OpenUI did not activate from the installed checkout")))
                       (dolist (command '(openui-demo openui-chat-offline))
                         (unless (and (commandp command) (autoloadp (symbol-function command)))
                           (error "Missing demo autoload for %s" command))
