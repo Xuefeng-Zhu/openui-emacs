@@ -484,14 +484,23 @@ Constrain its display to SIZE pixels when provided."
 
 (defun openui-render--card-item ()
   "Draw one snippet, overview, context, composite, or visual card."
-  (openui-render--box
-   (lambda ()
-     (openui-render--insert-image (openui-render--prop "bgImageAlt") (openui-render--prop "bgImageSrc"))
-     (dolist (key '("title" "lhs" "rhs" "top" "bottom" "header" "body" "tag"))
-       (openui-render--children key))
-     (when-let ((footer (openui-render--prop "footer")))
-       (openui-render-child (gethash "price" footer))
-       (openui-render-child (gethash "button" footer))))))
+  (let ((context (equal (openui-element-type openui-render--element) "ContextCardItem"))
+        (compact (eq openui-render--inline 'cell)))
+    (openui-render--box
+     (lambda ()
+       (openui-render--insert-image (openui-render--prop "bgImageAlt") (openui-render--prop "bgImageSrc"))
+       (dolist (key '("title" "lhs" "rhs" "top" "bottom" "header" "body" "tag"))
+         (when-let ((value (openui-render--prop key)))
+           (when compact (insert " "))
+           (if (and context (equal key "body") (stringp value))
+               (openui-markdown-insert value)
+             (openui-render-child value))))
+       (when-let ((footer (openui-render--prop "footer")))
+         (dolist (key '("price" "button"))
+           (when-let ((value (gethash key footer)))
+             (when compact (insert " "))
+             (openui-render-child value)))))
+     compact (equal (openui-render--prop "bgColor") "gray"))))
 
 (defun openui-render--option ()
   "Draw a choice item used as a standalone component."

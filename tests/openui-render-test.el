@@ -78,6 +78,21 @@
       (openui-render-test--press "Count")
       (should (> (openui-render-test--search "a      |") (openui-render-test--search "longer"))))))
 
+(ert-deftest openui-view-card-items-key-and-style-context-cards ()
+  (openui-render-test--view
+      (concat "root = ContextCardBlock(@Each($items, \"item\", ContextCardItem(item.id, item.id, \"**Body**\", \"gray\")), \"grid\", true)\n"
+              "$items = [{id:\"Alpha\"}, {id:\"Beta\"}]")
+    (let* ((items (openui--get (openui-element-props (openui-frame-root (openui-runtime-frame runtime))) "items"))
+           (alpha (openui-element-identity (aref items 0)))
+           (beta (openui-element-identity (aref items 1))))
+      (should-not (equal alpha beta))
+      (should (eq (get-text-property (point-min) 'face) 'openui-recessed))
+      (should (eq (get-text-property (openui-render-test--search "Body") 'face) 'bold))
+      (openui-runtime-set runtime "$items" (vector (openui-object "id" "Beta") (openui-object "id" "Alpha")))
+      (let ((items (openui--get (openui-element-props (openui-frame-root (openui-runtime-frame runtime))) "items")))
+        (should (equal beta (openui-element-identity (aref items 0))))
+        (should (equal alpha (openui-element-identity (aref items 1))))))))
+
 (ert-deftest openui-view-row-layout-honors-gap-and-justification ()
   (openui-render-test--view
       "root = Stack([TextContent(\"One\"), TextContent(\"Two\")], \"row\", \"none\")"
