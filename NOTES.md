@@ -301,11 +301,16 @@ MCP callTool callback and decode its result envelope.
 
 ### Mounted streaming benchmark
 
-Run `make compile` followed by
-`emacs -Q --batch -L . -l scripts/bench-stream.el`. The benchmark mounts a
-Stack of forward references and times one TextContent definition per chunk.
-Times exclude the first root chunk and screen painting. Late p95 covers the
-last quarter of chunks. These single-run measurements use Emacs 30.1.
+```sh
+emacs -Q --batch -L . --eval '(setq byte-compile-error-on-warn t)' -f batch-byte-compile openui*.el
+OPENUI_BENCH_SIZES='100 300' emacs -Q --batch -L . -l scripts/bench-stream.el
+```
+
+The benchmark mounts a Stack of forward references and times one TextContent
+definition per chunk. Times exclude the first root chunk and screen painting.
+Late p95 covers the last quarter of chunks. The public and `0094510` rows
+are prior single runs. Each column for `87b3509` and `b4e1b5b` is the median
+of three runs in separate byte-compiled checkouts with Emacs 30.1.
 
 | Revision | Children | Total ms | Median ms | P95 ms | Late p95 ms |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -313,10 +318,24 @@ last quarter of chunks. These single-run measurements use Emacs 30.1.
 | r2 public package, judging report | 300 | 4,386 | 12 | 31 | |
 | Local baseline `0094510` | 100 | 390.3 | 3.19 | 8.53 | 13.03 |
 | Local baseline `0094510` | 300 | 2,837.4 | 7.56 | 20.76 | 36.29 |
-| Reuse decoded and prepared prefix | 100 | 319.0 | 2.56 | 6.47 | 8.83 |
-| Reuse decoded and prepared prefix | 300 | 2,234.1 | 6.35 | 13.85 | 30.37 |
+| Prefix reuse `87b3509` | 100 | 246.1 | 2.32 | 4.09 | 4.94 |
+| Prefix reuse `87b3509` | 300 | 2,178.3 | 6.13 | 12.52 | 28.67 |
+| Branch reuse `b4e1b5b` | 100 | 231.0 | 1.56 | 5.70 | 7.13 |
+| Branch reuse `b4e1b5b` | 300 | 1,760.1 | 4.94 | 12.48 | 15.88 |
 
 With prefix reuse the parser decoded and prepared 4,086 and 12,886 bytes,
 respectively, one pass over each plain stream. A late fence, marker, comment,
 or multiline string falls back to full preparation. The statement scan still
 checks for ternary continuations at the cached boundary.
+
+The runtime keeps reverse reference edges across provisional snapshots. A new
+definition or a redefinition invalidates its dependent branches. Stable
+branches reuse their evaluated values, and branches that read dynamic inputs
+evaluate again. The mounted regression preserves the edited widget and matches
+the final batch tree. Its forward-reference text sequence also matches the
+pinned upstream renderer.
+
+With branch reuse, total time falls at both sizes and late p95 falls at 300
+children. Late p95 rises at 100 children in these runs. The parser still
+walks the current program and the renderer reconciles the mounted tree on each
+chunk. Tripling the stream size takes 7.6 times as long overall.
