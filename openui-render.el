@@ -17,7 +17,7 @@ Functions run in the OpenUI view buffer."
 
 (cl-defstruct openui-view--plan
   "Presentation of a complete frame, including occurrence boundaries."
-  parts regions cache display-state image-requests dismissals modal)
+  parts regions cache display-state image-requests dismissals modal width)
 
 (cl-defstruct openui-view--fragment
   "A live fragment with its planned contents, bounds, and optional widget."
@@ -254,7 +254,8 @@ LIBRARY defaults to the bundled library.  Return NAME."
                             :regions openui-render--regions :cache openui-render--new-cache
                             :display-state openui-render--display-state
                             :image-requests openui-render--image-requests
-                            :dismissals openui-render--dismissals :modal openui-render--modal)))
+                            :dismissals openui-render--dismissals :modal openui-render--modal
+                            :width openui-render--width)))
 
 (defun openui-view--diagnostic-text (diagnostic)
   "Format DIAGNOSTIC for an OpenUI view."
@@ -471,6 +472,13 @@ The host owns the runtime and must close it when the buffer is discarded."
   (when-let ((frame (and openui-view--runtime (openui-runtime-frame openui-view--runtime))))
     (openui-view--receive frame)))
 
+(defun openui-view--resize (window)
+  "Reflow a standalone OpenUI view when its primary WINDOW changes width."
+  (when (and openui-view--runtime openui-view--plan
+             (eq window (get-buffer-window (current-buffer)))
+             (/= (window-body-width window) (openui-view--plan-width openui-view--plan)))
+    (openui-view-refresh)))
+
 (defun openui-view-toggle-diagnostics ()
   "Toggle the diagnostics footer."
   (interactive)
@@ -618,6 +626,7 @@ Use the same widget notification and runtime binding as keyboard edits."
   (setq-local openui-view--images (openui-object))
   (buffer-disable-undo)
   (add-hook 'post-command-hook #'openui-render--flush-fields nil t)
+  (add-hook 'window-size-change-functions #'openui-view--resize nil t)
   (add-hook 'change-major-mode-hook #'openui-view--detach nil t)
   (add-hook 'kill-buffer-hook #'openui-view--detach nil t))
 

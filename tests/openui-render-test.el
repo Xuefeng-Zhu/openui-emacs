@@ -107,6 +107,19 @@
       (openui-render-test--search "Second")
       (should-not (string-match-p "First" (buffer-string))))))
 
+(ert-deftest openui-view-card-grid-reflows-when-window-width-changes ()
+  (let ((width 24))
+    (cl-letf (((symbol-function 'window-body-width) (lambda (&rest _) width)))
+      (openui-render-test--view
+          (concat "root = ContextCardBlock([ContextCardItem(\"a\", \"First\"), "
+                  "ContextCardItem(\"b\", \"Second\")], \"grid\", true)")
+        (should-not (string-match-p "First.*Second" (buffer-string)))
+        (save-window-excursion
+          (set-window-buffer (selected-window) (current-buffer))
+          (setq width 80)
+          (openui-view--resize (selected-window))
+          (should (string-match-p "First.*Second" (buffer-string))))))))
+
 (ert-deftest openui-view-row-layout-honors-gap-and-justification ()
   (openui-render-test--view
       "root = Stack([TextContent(\"One\"), TextContent(\"Two\")], \"row\", \"none\")"
