@@ -64,6 +64,24 @@
     (dolist (patch '("" "# No changes\n" "// Nothing to update\n"))
       (should (equal (openui-merge source patch) source)))))
 
+(ert-deftest openui-parser-skips-malformed-headers-before-bracket-depth ()
+  (let* ((parser (openui-parser-create))
+         (runtime (openui-runtime-create))
+         (preface "Broken preface (")
+         (root "\nroot = TextContent(\n  \"Survivor\"\n)")
+         (batch (openui-parse (concat preface root))))
+    (unwind-protect
+        (progn
+          (should-not (openui-program-errors batch))
+          (should (equal (openui-program-order batch) '("root")))
+          (openui-runtime-load runtime (openui-parser-push parser preface))
+          (openui-runtime-load runtime (openui-parser-push parser root))
+          (should (equal (openui-test--prop (openui-test--root runtime) "text") "Survivor"))
+          (should (openui-program-equal-p (openui-parser-finish parser) batch))
+          (openui-runtime-load runtime batch)
+          (should (equal (openui-test--prop (openui-test--root runtime) "text") "Survivor")))
+      (openui-runtime-close runtime))))
+
 (ert-deftest openui-stream-omits-pending-and-keeps-identities ()
   (let* ((library (openui-conformance-library))
          (parser (openui-parser-create library))
