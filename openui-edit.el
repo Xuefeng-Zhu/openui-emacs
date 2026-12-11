@@ -17,15 +17,18 @@
       (openui--scan-completed scan))))
 
 ;;;###autoload
-(defun openui-merge (current patch &optional library)
+(cl-defun openui-merge (current patch &optional library)
   "Apply the completed PATCH to CURRENT using LIBRARY and return source text."
-  (let* ((library (or library (openui-library-default))) (merged (openui-object))
+  (let* ((library (or library (openui-library-default)))
+         (patch-statements (openui--edit-statements patch library t))
+         (merged (openui-object))
          (replacements (openui-object)) order patch-order)
+    (unless patch-statements (cl-return-from openui-merge current))
     (dolist (statement (openui--edit-statements current library))
       (let ((name (openui-statement-name statement)))
         (unless (gethash name merged) (push name order))
         (puthash name statement merged)))
-    (dolist (statement (openui--edit-statements patch library t))
+    (dolist (statement patch-statements)
       (let ((name (openui-statement-name statement)))
         (unless (gethash name replacements) (push name patch-order))
         (puthash name statement replacements)))

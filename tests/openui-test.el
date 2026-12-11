@@ -59,6 +59,11 @@
                                        (openui-object "values" [1 :null])))))
       (openui-runtime-close runtime))))
 
+(ert-deftest openui-merge-preserves-source-for-empty-and-comment-only-patches ()
+  (let ((source "  # Keep this annotation\nroot = TextContent(\"Café\")\n\norphan = TextContent(\"Unused\")\n"))
+    (dolist (patch '("" "# No changes\n" "// Nothing to update\n"))
+      (should (equal (openui-merge source patch) source)))))
+
 (ert-deftest openui-stream-omits-pending-and-keeps-identities ()
   (let* ((library (openui-conformance-library))
          (parser (openui-parser-create library))
