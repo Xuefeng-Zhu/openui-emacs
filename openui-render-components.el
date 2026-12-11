@@ -111,26 +111,30 @@
          (when-let ((body (openui-render--prop "description")))
            (openui-markdown-insert body)))))))
 
-(defun openui-render--image-received (status view cache url)
-  "Save image bytes from URL in CACHE owned by VIEW, using retrieval STATUS."
+(defun openui-render--image-received (status view cache url section)
+  "Save image bytes from URL in CACHE owned by VIEW, using retrieval STATUS.
+Refresh SECTION if the image belongs to an embedded view."
   (let ((bytes (and (not (plist-get status :error))
                     (bound-and-true-p url-http-end-of-headers)
                     (buffer-substring-no-properties url-http-end-of-headers (point-max)))))
     (unwind-protect
         (when (buffer-live-p view)
           (with-current-buffer view
-            (when (eq openui-view--images cache)
-              (puthash url (if bytes (or (ignore-errors (create-image bytes nil t)) :failed) :failed)
-                       cache)
-              (openui-view-refresh))))
+            (openui-view--call
+             section
+             (lambda ()
+               (when (eq openui-view--images cache)
+                 (puthash url (if bytes (or (ignore-errors (create-image bytes nil t)) :failed) :failed)
+                          cache)
+                 (openui-view-refresh))))))
       (kill-buffer (current-buffer)))))
 
-(defun openui-render--request-image (view cache url)
-  "Start fetching URL into CACHE for VIEW."
+(defun openui-render--request-image (view cache url section)
+  "Start fetching URL into CACHE for VIEW and its optional SECTION."
   (unless (gethash url cache)
     (puthash url :pending cache)
     (condition-case nil
-        (url-retrieve url #'openui-render--image-received (list view cache url) t t)
+        (url-retrieve url #'openui-render--image-received (list view cache url section) t t)
       (error (puthash url :failed cache)))))
 
 (defun openui-render--image-object (source)

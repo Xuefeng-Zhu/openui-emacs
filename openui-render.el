@@ -23,6 +23,10 @@ Functions run in the OpenUI view buffer."
   "A live fragment with its planned contents, bounds, and optional widget."
   part start end widget index)
 
+(cl-defstruct openui-view--section
+  "A rendered runtime embedded in a region of a host buffer."
+  buffer start runtime display-state regions fragments plan diagnostics show-diagnostics images)
+
 (defvar openui-render--custom (make-hash-table :test #'eq :weakness 'key)
   "Render functions indexed by library and component name.")
 
@@ -322,7 +326,8 @@ LIBRARY defaults to the bundled library.  Return NAME."
       (seq-doseq (fragment openui-view--fragments)
         (unless (gethash (openui-render--part-key (openui-view--fragment-part fragment)) retained)
           (openui-view--delete-fragment fragment)))
-      (goto-char (point-min))
+      (goto-char (if openui-view--section (openui-view--section-start openui-view--section)
+                   (point-min)))
       (cl-loop for part in parts for index from 0 do
                (let* ((key (openui-render--part-key part))
                       (fragment (gethash key retained)))
@@ -357,7 +362,41 @@ LIBRARY defaults to the bundled library.  Return NAME."
     (force-mode-line-update)
     (when plan
       (dolist (url (openui-view--plan-image-requests plan))
-        (openui-render--request-image (current-buffer) openui-view--images url)))))
+        (openui-render--request-image (current-buffer) openui-view--images url
+                                     openui-view--section)))))
+
+(defun openui-view--call (section function &rest args)
+  "Invoke FUNCTION with ARGS in the renderer context for SECTION."
+  (if (or (not section) (eq section openui-view--section))
+      (apply function args)
+    (when (buffer-live-p (openui-view--section-buffer section))
+      (with-current-buffer (openui-view--section-buffer section)
+        (let ((openui-view--section section)
+              (openui-view--runtime (openui-view--section-runtime section))
+              (openui-view--display-state (openui-view--section-display-state section))
+              (openui-view--regions (openui-view--section-regions section))
+              (openui-view--fragments (openui-view--section-fragments section))
+              (openui-view--plan (openui-view--section-plan section))
+              (openui-view--diagnostics (openui-view--section-diagnostics section))
+              (openui-view--show-diagnostics (openui-view--section-show-diagnostics section))
+              (openui-view--images (openui-view--section-images section))
+              (openui-view--streaming nil))
+          (unwind-protect (apply function args)
+            (setf (openui-view--section-display-state section) openui-view--display-state
+                  (openui-view--section-regions section) openui-view--regions
+                  (openui-view--section-fragments section) openui-view--fragments
+                  (openui-view--section-plan section) openui-view--plan
+                  (openui-view--section-diagnostics section) openui-view--diagnostics
+                  (openui-view--section-show-diagnostics section) openui-view--show-diagnostics)))))))
+
+(defun openui-view--embed (runtime start)
+  "Render RUNTIME starting at START in the current buffer.
+The host owns the runtime and must close it when the buffer is discarded."
+  (let ((section (make-openui-view--section
+                  :buffer (current-buffer) :start (copy-marker start) :runtime runtime
+                  :display-state (openui-object) :regions (openui-object) :images (openui-object))))
+    (openui-runtime-subscribe runtime (apply-partially #'openui-view--call section #'openui-view--receive))
+    section))
 
 (defun openui-view-refresh ()
   "Refresh the current OpenUI view from its runtime frame."
@@ -384,12 +423,9 @@ LIBRARY defaults to the bundled library.  Return NAME."
      'face 'openui-muted)))
 
 (defun openui-view--widget-at (position)
-  "Return the editable field widget at POSITION."
-  (seq-some (lambda (fragment)
-              (let ((widget (openui-view--fragment-widget fragment)))
-                (when (and widget (<= (widget-field-start widget) position (widget-field-end widget)))
-                  widget)))
-            openui-view--fragments))
+  "Return the OpenUI field widget at POSITION."
+  (let ((widget (widget-field-at position)))
+    (when (and widget (widget-get widget :openui-target)) widget)))
 
 (defun openui-view-edit-field (position value)
   "Replace the editable field at POSITION with VALUE and publish the edit.
@@ -418,9 +454,9 @@ Use the same widget notification and runtime binding as keyboard edits."
          (current (cond (widget (widget-field-start widget))
                         (button (button-start button))
                         (t (point))))
-         (positions (cl-loop for fragment across openui-view--fragments
-                             for field = (openui-view--fragment-widget fragment)
-                             when field collect (widget-field-start field))))
+         (positions (cl-loop for field in widget-field-list
+                             when (widget-get field :openui-target)
+                             collect (widget-field-start field))))
     (let ((next (next-button (point-min) t)))
       (while next
         (push (button-start next) positions)

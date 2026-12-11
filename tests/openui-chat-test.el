@@ -1,0 +1,122 @@
+;;; openui-chat-test.el --- Native chat workflow tests -*- lexical-binding: t; -*-
+
+;;; Commentary:
+;; Drive conversations with synthetic completions and real native controls.
+
+;;; Code:
+
+(require 'ert)
+(require 'openui-chat)
+(require 'openui-llm-test)
+
+(defun openui-chat-test--delta (request text)
+  "Deliver TEXT to REQUEST as an SSE completion event."
+  (funcall (openui-llm--request-decoder request)
+           (concat "data: "
+                   (openui-prompt--json (openui-object "choices" (vector (openui-object
+                                                                         "delta" (openui-object "content" text)))))
+                   "\n\n")))
+
+(defun openui-chat-test--click (label)
+  "Activate the text button with LABEL in the current chat buffer."
+  (save-excursion
+    (goto-char (point-min))
+    (should (search-forward label nil t))
+    (goto-char (match-beginning 0))
+    (should (button-at (point)))
+    (openui-view-activate)))
+
+(ert-deftest openui-chat-streams-forms-follow-ups-and-history ()
+  (let ((buffer (openui-chat-create))
+        requests messages)
+    (unwind-protect
+        (with-current-buffer buffer
+          (setq openui-chat--stream-function
+                (lambda (history chunk done)
+                  (push history messages)
+                  (car (push (openui-llm--new-completion chunk done) requests))))
+          (insert "Make a form")
+          (openui-chat-send)
+          (let* ((turn openui-chat--active)
+                 (runtime (openui-chat--turn-runtime turn))
+                 (request (car requests))
+                 (source (concat "root = Stack([title, form, suggestions])\n"
+                                 "title = TextContent(\"Topic picker\")\n"
+                                 "form = Form(\"form\", Buttons([send]), [field])\n"
+                                 "field = FormControl(\"Topic\", Input(\"topic\", null, null, null, $topic))\n"
+                                 "send = Button(\"Submit topic\", @ToAssistant(\"Use topic\", {mode: \"detail\"}))\n"
+                                 "suggestions = FollowUpBlock([FollowUpItem(\"Suggest a topic\")])\n")))
+            (openui-chat-test--delta request "root = Stack([title, form, suggestions])\ntitle = TextContent(\"Topic picker\")\n")
+            (should (string-search "Topic picker" (buffer-string)))
+            (should (equal openui-chat--status "Streaming…"))
+            (insert "draft")
+            (openui-chat-test--delta request (substring source (string-search "form =" source)))
+            (funcall (openui-llm--request-decoder request) "data: [DONE]\n\n")
+            (should (equal openui-chat--status "Done"))
+            (should (equal (buffer-substring-no-properties openui-chat--draft (point)) "draft"))
+            (openui-view-edit-field (widget-field-start (car widget-field-list)) "Emacs")
+            (should (equal (gethash "$topic" (openui-runtime-state runtime)) "Emacs"))
+            (openui-chat-test--click "Submit topic")
+            (openui-llm-test--wait (lambda () (= (length requests) 2)))
+            (let* ((history (car messages))
+                   (message (gethash "content" (car (last history))))
+                   (context (openui-json-parse (substring message (length "Use topic\ncontext and form values = ")))))
+              (should (equal (gethash "content" (nth 2 history)) source))
+              (should (equal (openui--get (openui--get (openui--get (aref context 1) "form") "topic")
+                                          "value")
+                             "Emacs"))
+              (should (equal (gethash "mode" (aref context 2)) "detail")))
+            (openui-chat-test--delta (car requests) "root = TextContent(\"Second reply\")")
+            (funcall (openui-llm--request-decoder (car requests)) "data: [DONE]\n\n")
+            (should (string-search "Second reply" (buffer-string)))
+            (openui-chat-test--click "Suggest a topic")
+            (openui-llm-test--wait (lambda () (= (length requests) 3)))
+            (should (string-prefix-p "Suggest a topic" (openui-chat--turn-message openui-chat--active)))))
+      (kill-buffer buffer))))
+
+(ert-deftest openui-chat-tools-retry-and-cancel ()
+  (let* ((calls nil)
+         (buffer (openui-chat-create
+                  :tools (lambda (name args resolve _reject)
+                           (push (cons name args) calls)
+                           (funcall resolve (openui-object "label" "Tool output"))
+                           nil)
+                  :tool-specs '("read" "save")))
+         requests histories)
+    (unwind-protect
+        (with-current-buffer buffer
+          (setq openui-chat--stream-function
+                (lambda (messages chunk done)
+                  (push messages histories)
+                  (car (push (openui-llm--new-completion chunk done) requests))))
+          (insert "Use my tools")
+          (openui-chat-send)
+          (funcall (openui-llm--request-decoder (car requests)) "data: {\"error\":{\"message\":\"Try again\"}}\n\n")
+          (should (equal openui-chat--status "Error"))
+          (should (string-search "Try again" (buffer-string)))
+          (openui-chat-test--click "Retry")
+          (should (= 1 (length openui-chat--turns)))
+          (should (openui-json-equal (car histories) (cadr histories)))
+          (should (string-search "## Available Tools" (gethash "content" (caar histories))))
+          (openui-chat-test--delta
+           (car requests)
+           (concat "root = Stack([TextContent(q.label), Button(\"Write\", @Run(m))])\n"
+                   "q = Query(\"read\", {}, {label: \"Pending\"})\n"
+                   "m = Mutation(\"save\", {value: 42})\n"))
+          (should-not calls)
+          (funcall (openui-llm--request-decoder (car requests)) "data: [DONE]\n\n")
+          (should (string-search "Tool output" (buffer-string)))
+          (should (equal (mapcar #'car calls) '("read")))
+          (openui-chat-test--click "Write")
+          (should (equal (mapcar #'car calls) '("save" "read")))
+          (should (= 42 (gethash "value" (cdar calls))))
+          (goto-char (point-max))
+          (insert "Cancel this")
+          (openui-chat-send)
+          (call-interactively (key-binding (kbd "C-g")))
+          (should (string-search "Completion cancelled" (buffer-string)))
+          (should-not openui-chat--active))
+      (kill-buffer buffer))))
+
+(provide 'openui-chat-test)
+;;; openui-chat-test.el ends here

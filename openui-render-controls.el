@@ -87,6 +87,7 @@ display width when used in an aligned column."
   (let* ((prefix (plist-get options :prefix))
          (widget-field-add-space t)
          (help (plist-get options :help))
+         (target (plist-get options :target))
          (start (point))
          widget)
     (insert "[")
@@ -96,7 +97,10 @@ display width when used in an aligned column."
                                 :secret (and (plist-get options :secret) ?*)
                                 :help-echo help :notify #'openui-render--notify
                                 :value-face 'openui-field
-                                :openui-target (plist-get options :target)
+                                :openui-target (if openui-view--section
+                                                   (append (list #'openui-view--call openui-view--section)
+                                                           target)
+                                                 target)
                                 :openui-table-cell (plist-get options :width)))
     (insert "]")
     (add-text-properties start (point)

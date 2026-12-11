@@ -20,6 +20,8 @@
 (require 'openui-serialize)
 (require 'openui-render)
 
+(autoload 'openui-chat "openui-chat" "Open a native OpenUI conversation." t)
+
 (autoload 'openui-demo (expand-file-name "examples/demo" openui--package-directory)
   "Replay a bundled OpenUI response into an interactive view." t)
 

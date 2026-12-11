@@ -4,7 +4,7 @@ SOURCES = $(wildcard openui*.el)
 
 .PHONY: test conformance compile checkdoc example clean
 test:
-	$(BATCH) -l tests/openui-test.el -l tests/openui-render-test.el -l tests/openui-prompt-test.el -l tests/openui-llm-test.el -f ert-run-tests-batch-and-exit
+	$(BATCH) -l tests/openui-test.el -l tests/openui-render-test.el -l tests/openui-prompt-test.el -l tests/openui-llm-test.el -l tests/openui-chat-test.el -f ert-run-tests-batch-and-exit
 	$(MAKE) conformance
 
 conformance:

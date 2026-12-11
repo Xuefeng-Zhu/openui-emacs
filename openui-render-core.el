@@ -51,6 +51,8 @@
 (defvar openui-render--inline nil)
 (defvar openui-render--slots nil)
 (defvar openui-render--text-index nil)
+(declare-function openui-view--call "openui-render" (section function &rest args))
+(defvar openui-view--section nil)
 (defvar openui-view--runtime nil)
 (defvar openui-view--display-state nil)
 (declare-function openui-view-refresh "openui-render" ())
@@ -97,7 +99,9 @@
 
 (defun openui-render--button-action (button)
   "Run the action descriptor attached to BUTTON."
-  (apply #'funcall (button-get button 'openui-action)))
+  (if-let ((section (button-get button 'openui-section)))
+      (apply #'openui-view--call section (button-get button 'openui-action))
+    (apply #'funcall (button-get button 'openui-action))))
 
 (defun openui-render-button (label callback &optional help face)
   "Insert a button with LABEL, CALLBACK, and optional HELP.
@@ -107,6 +111,7 @@ its arguments.  FACE defaults to the usual button face."
     (unless (string-empty-p label)
       (insert-text-button label
                           'action #'openui-render--button-action
+                          'openui-section openui-view--section
                           'openui-action (if (functionp callback) (list callback) callback)
                           'follow-link t 'help-echo (or help label)
                           'face (or face 'button)))))
