@@ -82,6 +82,28 @@
           (should (equal (openui-test--prop (openui-test--root runtime) "text") "Survivor")))
       (openui-runtime-close runtime))))
 
+(ert-deftest openui-filter-and-sort-use-ordinary-field-path-properties ()
+  (let ((runtime (openui-runtime-create)))
+    (unwind-protect
+        (progn
+          (openui-runtime-load
+           runtime
+           (concat "$missing = @Count(@Filter([{a:[{b:2}]}], \"a.b\", \"contains\", \"2\"))\n"
+                   "$nested = @Count(@Filter([{a:{b:2}}, {}], \"a.b\", \"contains\", \"2\"))\n"
+                   "$indexed = @Count(@Filter([{a:[{b:2}]}], \"a.0.b\", \"contains\", \"2\"))\n"
+                   "$sortMissing = @First(@Sort([{a:[{b:2}], id:1}, {a:[{b:1}], id:2}], \"a.b\")).id\n"
+                   "$sortIndexed = @First(@Sort([{a:[{b:2}], id:1}, {a:[{b:1}], id:2}], \"a.0.b\")).id\n"
+                   "$pluck = [{b:2}].b\n"
+                   "root = TextContent(\"Ready\")"))
+          (let ((state (openui-runtime-state runtime)))
+            (should (= (gethash "$missing" state) 0))
+            (should (= (gethash "$nested" state) 1))
+            (should (= (gethash "$indexed" state) 1))
+            (should (= (gethash "$sortMissing" state) 1))
+            (should (= (gethash "$sortIndexed" state) 2))
+            (should (equal (gethash "$pluck" state) [2]))))
+      (openui-runtime-close runtime))))
+
 (ert-deftest openui-stream-omits-pending-and-keeps-identities ()
   (let* ((library (openui-conformance-library))
          (parser (openui-parser-create library))

@@ -192,10 +192,9 @@
 
 (defun openui--field-path (value field)
   "Read the dot-separated FIELD path from VALUE."
-  (dolist (key (split-string field "\\." t) value)
-    (setq value (if (and (vectorp value) (string-match-p "\\`[0-9]+\\'" key))
-                    (openui--access value (string-to-number key) nil)
-                  (openui--access value key t)))))
+  (if (string-empty-p field) :null
+    (dolist (key (split-string field "\\.") value)
+      (setq value (openui--property value key)))))
 
 (defun openui--collate (left right)
   "Order LEFT and RIGHT with locale collation and a portable fallback."
