@@ -11,7 +11,7 @@ conformance:
 	$(BATCH) -l tests/openui-conformance.el -f openui-conformance-run
 
 compile:
-	$(BATCH) --eval '(setq byte-compile-error-on-warn t)' -f batch-byte-compile $(SOURCES)
+	$(BATCH) --eval '(setq byte-compile-error-on-warn t load-prefer-newer t)' -f batch-byte-compile $(SOURCES)
 
 checkdoc:
 	$(BATCH) -l tests/openui-checkdoc.el -- $(SOURCES) $(wildcard tests/*.el) $(wildcard examples/*.el)
