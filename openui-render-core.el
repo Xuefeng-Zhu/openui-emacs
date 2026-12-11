@@ -62,6 +62,7 @@
 (defvar openui-render--id nil)
 (defvar openui-render--local nil)
 (defvar openui-render--graphic nil)
+(defvar openui-render--width 80)
 (defvar openui-render--inline nil)
 (defvar openui-render--slots nil)
 (defvar openui-render--text-index nil)

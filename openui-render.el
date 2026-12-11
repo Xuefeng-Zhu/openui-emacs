@@ -121,6 +121,7 @@ LIBRARY defaults to the bundled library.  Return NAME."
          (field (openui-element-field element))
          (stamp (list render props openui-render--local openui-render--prefix openui-render--form
                       openui-render--inline openui-render--graphic openui-ascii openui-render--label
+                      (when (eq render 'openui-render--container) openui-render--width)
                       (openui-render--binding-values props)
                       (when (and openui-render--graphic
                                  (memq render '(openui-render--image openui-render--card-item
@@ -131,7 +132,7 @@ LIBRARY defaults to the bundled library.  Return NAME."
                                         (openui-render--field-error openui-render--runtime field
                                                                     openui-render--form)))
                       (when (or custom (memq render '(openui-render--button openui-render--list-item
-                                                       openui-render--table openui-render--card-block)))
+                                                       openui-render--table openui-render--container openui-render--card-block)))
                         (openui-program-final (openui-frame-program openui-render--frame)))))
          (previous (gethash openui-render--id openui-render--old-cache))
          (entry (if (and previous (not (eq render 'openui-render--table))
@@ -167,8 +168,8 @@ LIBRARY defaults to the bundled library.  Return NAME."
       (push (list (openui-element-identity element) start (1- openui-render--count))
             openui-render--regions))))
 
-(defun openui-render--cell-text (element)
-  "Render ELEMENT as one line of attributed table text."
+(defun openui-render--inline-text (element)
+  "Render ELEMENT as one line of attributed text."
   (let ((openui-render--parts nil)
         (openui-render--regions nil)
         (openui-render--count 0)
@@ -216,6 +217,7 @@ LIBRARY defaults to the bundled library.  Return NAME."
   (let ((openui-render--frame frame)
         (openui-render--runtime openui-view--runtime)
         (openui-render--graphic (display-graphic-p))
+        (openui-render--width (window-body-width (get-buffer-window (current-buffer))))
         (openui-render--display-state (copy-hash-table openui-view--display-state))
         (openui-render--image-cache openui-view--images)
         (openui-render--image-requests nil) (openui-render--dismissals nil)

@@ -13,6 +13,7 @@
 (require 'url-http)
 
 (declare-function openui-view-refresh "openui-render" ())
+(declare-function openui-render--inline-text "openui-render" (element))
 
 (defvar openui-render--display-state nil)
 (defvar openui-render--image-cache nil)
@@ -61,13 +62,68 @@ Use a recessed border when SUNK is non-nil."
                (openui-render-child child)))
     (when inline (insert "\n"))))
 
+(defun openui-render--row-padding (index count spare justify)
+  "Return added padding before INDEX of COUNT for SPARE cells and JUSTIFY."
+  (pcase justify
+    ("center" (if (zerop index) (/ spare 2) 0))
+    ("end" (if (zerop index) spare 0))
+    ("between" (if (and (> count 1) (> index 0)) (/ spare (1- count)) 0))
+    ("around" (if (zerop index) (/ spare (* 2 count)) (/ spare count)))
+    ("evenly" (/ spare (1+ count)))
+    (_ 0)))
+
+(defun openui-render--row-text (children gap justify wrap)
+  "Lay out text CHILDREN with GAP, JUSTIFY, and optional WRAP."
+  (let* ((width (max 1 (- openui-render--width (string-width openui-render--prefix))))
+         (texts (mapcar (lambda (child)
+                          (if (openui-element-p child) (openui-render--inline-text child)
+                            (openui-render--one-line child)))
+                        children))
+         (used 0) row rows)
+    (dolist (text texts)
+      (let ((size (string-width text)))
+        (when (and wrap row (> (+ used gap size) width))
+          (push (cons used (nreverse row)) rows)
+          (setq row nil used 0))
+        (cl-incf used (+ size (if row gap 0)))
+        (push text row)))
+    (when row (push (cons used (nreverse row)) rows))
+    (dolist (row (nreverse rows))
+      (let* ((texts (cdr row))
+             (count (length texts))
+             (spare (max 0 (- width (car row)))))
+        (cl-loop for text in texts for index from 0 do
+                 (insert (make-string (+ (if (zerop index) 0 gap)
+                                         (openui-render--row-padding index count spare justify))
+                                      ?\s)
+                         text))
+        (insert "\n")))))
+
 (defun openui-render--container ()
   "Draw a card or stack with the specified flow."
   (openui-render--box
    (lambda ()
-     (openui-render--flow (openui-render--prop "children")
-                          (equal (openui-render--prop "direction") "row")
-                          (if (member (openui-render--prop "gap") '("l" "xl" "2xl")) "\n" "")))
+     (let* ((children (seq-remove (lambda (child) (memq child '(nil :null)))
+                                  (openui-render--prop "children")))
+            (row (equal (openui-render--prop "direction") "row"))
+            (gap (openui-render--prop "gap"))
+            (justify (openui-render--prop "justify"))
+            (wrap (eq t (openui-render--prop "wrap"))))
+       (if (and row
+                (seq-every-p (lambda (child)
+                               (or (not (openui-element-p child))
+                                   (member (openui-element-type child)
+                                           '("Button" "IconButton" "Tag" "Icon" "Label" "Text"
+                                             "BoldText" "TextContent" "Separator"))))
+                             children))
+           (openui-render--row-text
+            children (pcase gap ("none" 0) ((or "xs" "s") 1) ("xl" 3) ("2xl" 4) (_ 2))
+            (if (and wrap (equal justify "between")
+                     (equal (openui-element-type openui-render--element) "Stack"))
+                "start" justify)
+            wrap)
+         (openui-render--flow children row
+                              (pcase gap ("2xl" "\n\n") ((or "l" "xl") "\n") (_ ""))))))
    (or (equal (openui-element-type openui-render--element) "Stack")
        (equal (openui-render--prop "variant") "clear"))
    (equal (openui-render--prop "variant") "sunk")))

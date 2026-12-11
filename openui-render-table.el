@@ -7,7 +7,7 @@
 
 (require 'openui-render-controls)
 
-(declare-function openui-render--cell-text "openui-render" (element))
+(declare-function openui-render--inline-text "openui-render" (element))
 
 (defun openui-render--table-pad (text width &optional left)
   "Pad TEXT to display WIDTH, on the LEFT when non-nil."
@@ -103,7 +103,7 @@ Both functions receive a row and a column index; CELL also receives its width."
                   (mapcar (lambda (column)
                             (vconcat (mapcar
                              (lambda (value)
-                               (cond ((openui-element-p value) (openui-render--cell-text value))
+                               (cond ((openui-element-p value) (openui-render--inline-text value))
                                      ((or (openui-action-p value) (stringp (openui--get value "type")))
                                       (openui-render--one-line (openui--get value "label" "[Run]")))
                                      (t (openui-render--one-line value))))

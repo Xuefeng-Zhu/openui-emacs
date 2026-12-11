@@ -78,6 +78,14 @@
       (openui-render-test--press "Count")
       (should (> (openui-render-test--search "a      |") (openui-render-test--search "longer"))))))
 
+(ert-deftest openui-view-row-layout-honors-gap-and-justification ()
+  (openui-render-test--view
+      "root = Stack([TextContent(\"One\"), TextContent(\"Two\")], \"row\", \"none\")"
+    (should (equal (buffer-substring-no-properties (point-min) (point-max)) "OneTwo\n")))
+  (openui-render-test--view
+      "root = Stack([TextContent(\"One\"), TextContent(\"Two\")], \"row\", \"xl\", null, \"end\")"
+    (should (string-match-p "^ +One   Two$" (buffer-string)))))
+
 (ert-deftest openui-view-text-content-renders-markdown-with-size ()
   (openui-render-test--view
       "root = TextContent(\"**Headline**\\n> A quote\\n1. ~~Old~~ <https://example.org>\", \"large-heavy\")"
