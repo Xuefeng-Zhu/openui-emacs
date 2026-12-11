@@ -101,6 +101,34 @@
                      (openui-view--fragment-widget part)))
               openui-view--fragments)))
 
+(ert-deftest openui-view-patch-updates-untouched-and-reset-defaults ()
+  ;; Compare createStore.initialize and reset at upstream 1d57534.
+  (dolist (case '(untouched reset written hydrated))
+    (let* ((state (and (eq case 'hydrated) (openui-object "$label" "before")))
+           (runtime (openui-runtime-create nil :state state))
+           (parser (openui-parser-create))
+           (buffer (openui-view-mount runtime)))
+      (unwind-protect
+          (with-current-buffer buffer
+            (openui-runtime-load
+             runtime (openui-parser-push
+                      parser (concat "$label = \"before\"\n"
+                                     "root = Stack([label])\n"
+                                     "label = Input(\"label\", \"\", \"text\", null, $label)\n")))
+            (openui-runtime-load runtime (openui-parser-finish parser))
+            (should (equal (widget-value (openui-render-test--field "label")) "before"))
+            (when (memq case '(reset written))
+              (openui-view-edit-field (widget-field-start (openui-render-test--field "label")) "typed")
+              (should (equal (widget-value (openui-render-test--field "label")) "typed")))
+            (when (eq case 'reset)
+              (openui-runtime-reset runtime "$label")
+              (should (equal (widget-value (openui-render-test--field "label")) "before")))
+            (openui-runtime-apply-patch runtime "$label = \"after\"")
+            (should (equal (widget-value (openui-render-test--field "label"))
+                           (pcase case ('written "typed") ('hydrated "before") (_ "after")))))
+        (kill-buffer buffer)
+        (openui-runtime-close runtime)))))
+
 (ert-deftest openui-view-bundled-library-complete ()
   (let* ((components (openui-library-components (openui-library-default)))
          (known (hash-table-keys components)))

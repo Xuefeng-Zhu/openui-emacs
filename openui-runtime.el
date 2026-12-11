@@ -16,7 +16,7 @@
 
 (cl-defstruct (openui-runtime (:constructor openui--make-runtime))
   "Host-independent instance of a mounted OpenUI program."
-  library program source frame state defaults initialized written
+  library program source frame state defaults state-overrides
   forms field-errors functions provider tools work enabled dismissals
   on-event on-errors last-errors interaction-errors render-error last-view
   schedule collate listeners event-listeners epoch updating dirty closed)
@@ -88,13 +88,15 @@ SCHEDULE accepts seconds and a callback and returns a cancel function.
 COLLATE compares two strings, returning a negative, zero, or positive number."
   (let ((library (or library (openui-library-default)))
         (state (if state (copy-hash-table state) (openui-object)))
+        (overrides (openui-object))
         (forms (openui-object)))
+    (maphash (lambda (name _) (puthash name t overrides)) state)
     (when form-state
       (maphash (lambda (scope fields) (puthash scope (copy-hash-table fields) forms)) form-state))
     (openui--make-runtime
      :library library :program (make-openui-program :statements (openui-object))
-     :state state :initialized (copy-hash-table state) :defaults (openui-object)
-     :written (openui-object) :forms forms :field-errors (openui-object) :functions functions
+     :state state :state-overrides overrides :defaults (openui-object)
+     :forms forms :field-errors (openui-object) :functions functions
      :provider provider :tools tools :work (openui-object) :enabled (or provider tools)
      :dismissals (make-hash-table :test #'eq)
      :on-event on-event :on-errors on-errors :last-errors [] :schedule schedule :collate collate
@@ -290,11 +292,8 @@ Return a function that removes the subscription."
     (setf (openui-runtime-defaults runtime) defaults)
     (maphash
      (lambda (name value)
-       (unless (or (gethash name (openui-runtime-written runtime))
-                   (gethash name (openui-runtime-initialized runtime)))
-         (puthash name value (openui-runtime-state runtime)))
-       (when (openui-program-final program)
-         (puthash name t (openui-runtime-initialized runtime))))
+       (unless (gethash name (openui-runtime-state-overrides runtime))
+         (puthash name value (openui-runtime-state runtime))))
      defaults)))
 
 (defun openui-runtime-load (runtime source)
@@ -562,14 +561,14 @@ Coalesce reentrant calls."
   (unless (and (stringp name) (string-match-p "\\`\\$[A-Za-z_][A-Za-z_0-9]*\\'" name))
     (error "OpenUI state keys must be $identifiers"))
   (puthash name (or value :null) (openui-runtime-state runtime))
-  (puthash name t (openui-runtime-written runtime))
+  (puthash name t (openui-runtime-state-overrides runtime))
   (openui--runtime-update runtime))
 
 (defun openui-runtime-reset (runtime &rest names)
   "Restore the defaults of NAMES in RUNTIME."
   (dolist (name names)
     (puthash name (gethash name (openui-runtime-defaults runtime) :null) (openui-runtime-state runtime))
-    (remhash name (openui-runtime-written runtime)))
+    (remhash name (openui-runtime-state-overrides runtime)))
   (openui--runtime-update runtime))
 
 (defun openui-runtime-read (runtime value)

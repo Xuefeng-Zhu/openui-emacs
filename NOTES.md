@@ -260,6 +260,10 @@ It reproduces the reported duplicate ERT definition without `.elpaignore`.
 The installed package skips compilation of development scripts, tests, and
 the standalone streaming example while retaining both demos and the schema.
 
+Mounted inputs follow patched defaults after stream completion, including
+after reset. User writes and hydrated values keep their overrides. The four
+cases match the pinned upstream store.
+
 Streaming withholds unfinished state tokens from auto-declaration. A mounted
 regression compares both final state and the emitted form snapshot with batch.
 State defaults with host calls evaluate to null, and malformed headers are
