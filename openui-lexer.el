@@ -135,15 +135,24 @@ Report an open single quote too when KEEP-SINGLE is non-nil."
 
 (defun openui--lex-json-string (source index)
   "Read a possibly truncated double-quoted string in SOURCE at INDEX."
-  (let ((at (1+ index)) (size (length source)) closed)
-    (while (and (not closed) (string-match "[\\\\\"]" source at))
-      (setq closed (eq (aref source (match-beginning 0)) ?\")
-            at (min size (+ (match-beginning 0) (if closed 1 2)))))
+  (let ((at (1+ index)) (size (length source)) (start index) parts closed dangling)
+    (while (and (not closed) (string-match "[\\\\\"\0-\37]" source at))
+      (let ((position (match-beginning 0)))
+        (setq at (1+ position))
+        (pcase (aref source position)
+          (?\" (setq closed t))
+          (?\\ (if (= at size) (setq dangling t) (cl-incf at)))
+          (char
+           ;; OpenUI allows literal control characters, including newlines.
+           (push (substring source start position) parts)
+           (push (substring (json-serialize (char-to-string char)) 1 -1) parts)
+           (setq start at)))))
     (unless closed (setq at size))
-    (let* ((raw (substring source index at))
+    (let* ((json (if parts (apply #'concat (nreverse (cons (substring source start at) parts)))
+                   (substring source index at)))
            (value (condition-case nil
-                      (json-parse-string (if closed raw (concat raw "\"")))
-                    (json-error (substring raw 1 (and closed -1))))))
+                      (json-parse-string (if closed json (concat json (and dangling "\\") "\"")))
+                    (json-error (substring source (1+ index) (if closed (1- at) at))))))
       (list value at (not closed)))))
 
 (defun openui--lex-string (source index)

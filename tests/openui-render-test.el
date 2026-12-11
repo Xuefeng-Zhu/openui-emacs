@@ -110,6 +110,28 @@
       (kill-buffer buffer)
       (openui-runtime-close runtime))))
 
+(ert-deftest openui-view-stream-decodes-newlines-around-a-dangling-backslash ()
+  (dolist (suffixes '(nil (("n" . "a\nb\n") ("c" . "a\nb\nc") ("\")" . "a\nb\nc"))
+                         (("\\" . "a\nb\\") ("\")" . "a\nb\\"))))
+    (let* ((parser (openui-parser-create))
+           (runtime (openui-runtime-create))
+           (buffer (openui-view-mount runtime))
+           (expected "a\nb"))
+      (unwind-protect
+          (with-current-buffer buffer
+            (dolist (chunk (append '(("root = TextContent(\"a\\nb" . "a\nb")
+                                     ("\\" . "a\nb\\"))
+                                   suffixes))
+              (setq expected (cdr chunk))
+              (openui-runtime-load runtime (openui-parser-push parser (car chunk)))
+              (should (equal (buffer-string) (concat expected "\n"))))
+            (openui-runtime-load runtime (openui-parser-finish parser))
+            (should (equal (buffer-string) (concat expected "\n")))
+            (openui-runtime-load runtime "root = TextContent(\"raw\nescaped\\nend\")")
+            (should (equal (buffer-string) "raw\nescaped\nend\n")))
+        (kill-buffer buffer)
+        (openui-runtime-close runtime)))))
+
 (defun openui-render-test--press (text)
   "Activate the control labelled TEXT through the view's command."
   (openui-view-activate (openui-render-test--search text)))
