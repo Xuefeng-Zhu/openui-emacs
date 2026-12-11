@@ -467,6 +467,24 @@ for arguments when COMPONENT is non-nil."
     ('array (cons 'array (mapcar (lambda (item) (openui--compile-expr item t)) (cdr expr))))
     (_ (openui--map-children #'openui--compile-expr expr))))
 
+(defun openui--default-has-host-call-p (expr)
+  "Return non-nil if EXPR contains a call unavailable in a state default."
+  (catch 'openui-host-call
+    (cl-labels ((visit (node)
+                  (when (and (eq (car node) 'call)
+                             (not (member (nth 1 node) openui--builtins)))
+                    (throw 'openui-host-call t))
+                  (openui--map-children #'visit node)))
+      (visit expr)
+      nil)))
+
+(defun openui--compile-default (expr)
+  "Compile EXPR as a state default, checking each literal collection entry."
+  (if (memq (car expr) '(array object))
+      (openui--map-children #'openui--compile-default expr)
+    (let ((compiled (openui--compile-expr expr nil t)))
+      (if (openui--default-has-host-call-p expr) '(literal :null) compiled))))
+
 (defun openui--compile (statement library final)
   "Compile STATEMENT with LIBRARY and FINAL validation policy."
   (let ((openui--compile-library library) (openui--compile-final final)
@@ -475,9 +493,11 @@ for arguments when COMPONENT is non-nil."
         (result (copy-openui-statement statement)))
     (setf (openui-statement-value result)
           (let ((expr (openui-statement-value statement)))
-            (if (openui--tool-p statement)
-                (openui--map-children #'openui--compile-expr expr)
-              (openui--compile-expr expr nil t))))
+            (cond ((openui--tool-p statement)
+                   (openui--map-children #'openui--compile-expr expr))
+                  ((eq (openui-statement-kind statement) 'state)
+                   (openui--compile-default expr))
+                  (t (openui--compile-expr expr nil t)))))
     (cons result (nreverse openui--compile-errors))))
 
 (defun openui--unusable-entry-p (entry statements)

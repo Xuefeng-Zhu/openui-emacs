@@ -42,6 +42,23 @@
   "Return the current root of RUNTIME."
   (openui-frame-root (openui-runtime-frame runtime)))
 
+(ert-deftest openui-state-defaults-reject-actions-before-evaluating-arithmetic ()
+  (let ((runtime (openui-runtime-create)))
+    (unwind-protect
+        (progn
+          (openui-runtime-load
+           runtime
+           (concat "$total = 1 + @ToAssistant(\"hi\")\n"
+                   "$builtin = 1 + @Count([1, 2])\n"
+                   "$items = {values: [@Count([1]), false ? @ToAssistant(\"hi\") : 3]}\n"
+                   "root = TextContent(\"Ready\")"))
+          (let ((state (openui-runtime-state runtime)))
+            (should (eq (gethash "$total" state) :null))
+            (should (= (gethash "$builtin" state) 3))
+            (should (openui-json-equal (gethash "$items" state)
+                                       (openui-object "values" [1 :null])))))
+      (openui-runtime-close runtime))))
+
 (ert-deftest openui-stream-omits-pending-and-keeps-identities ()
   (let* ((library (openui-conformance-library))
          (parser (openui-parser-create library))
