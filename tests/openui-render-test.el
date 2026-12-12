@@ -622,6 +622,38 @@ tbl = Table([Col(\"Title\", tickets.rows.title), Col(\"Priority\", tickets.rows.
              (openui-library-actions library))
     library))
 
+(ert-deftest openui-view-excess-args-keep-valid-actions-and-components ()
+  (let* (events
+         (runtime (openui-runtime-create (openui-render-test--order-library)
+                                         :on-event (lambda (event) (push event events))))
+         (buffer (openui-view-mount runtime)))
+    (unwind-protect
+        (with-current-buffer buffer
+          (openui-runtime-load
+           runtime (concat "root = Stack([Button(\"Copy\", @CopyToClipboard(\"ID\",\"plain\",123)), "
+                           "TextContent(\"Shown\", null, 123), "
+                           "Button(\"Invalid\", @CopyToClipboard(\"ID\",\"html\",123)), "
+                           "Button(\"Nested\", @CopyToClipboard("
+                           "@Count([TextContent(\"Child\", null, 123)]) == 1 ? \"ID\" : \"Missing\",\"plain\"))])"))
+          (dolist (name '("CopyToClipboard" "TextContent"))
+            (should (seq-some (lambda (diagnostic)
+                                (and (equal (gethash "code" diagnostic) "excess-args")
+                                     (equal (gethash "component" diagnostic) name)))
+                              openui-view--diagnostics)))
+          (openui-render-test--search "Shown")
+          (openui-render-test--press "[Invalid]")
+          (should-not events)
+          (dolist (label '("[Copy]" "[Nested]"))
+            (ert-info (label)
+              (setq events nil)
+              (openui-render-test--press label)
+              (should (= (length events) 1))
+              (should (equal (gethash "type" (car events)) "CopyToClipboard"))
+              (should (openui-json-equal (gethash "params" (car events))
+                                         (openui-object "text" "ID" "format" "plain"))))))
+      (kill-buffer buffer)
+      (openui-runtime-close runtime))))
+
 (ert-deftest openui-view-rejected-actions-do-not-send-button-labels ()
   (let* (events
          (runtime (openui-runtime-create (openui-render-test--order-library)

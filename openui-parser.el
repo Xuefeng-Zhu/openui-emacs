@@ -443,9 +443,10 @@ When KEEP-NULL is non-nil, preserve explicit null array elements."
   "Compile ARGS for NAME in SIGNATURE order.
 Reject invalid arguments when ACTION is non-nil.  Use value position
 for arguments when COMPONENT is non-nil."
-  (let ((params (openui-signature-params signature)) failed result)
+  (let ((params (openui-signature-params signature)) errors-before failed result)
     (when (> (length args) (length params))
       (openui--report "excess-args" name nil signature))
+    (setq errors-before openui--compile-errors)
     (dolist (param params)
       (let* ((arg (when args (openui--compile-expr (pop args) component)))
              (path (openui--path "" (openui-param-name param)))
@@ -467,7 +468,13 @@ for arguments when COMPONENT is non-nil."
               (cond (default (setq arg (list 'literal default)))
                     ((and required (or (cdr checked) openui--compile-final)) (setq failed t)))))))
         (push (cons (openui-param-name param) arg) result)))
-    (cons (nreverse result) failed)))
+    ;; Surplus arguments also remain nonfatal in nested calls.
+    (cons (nreverse result)
+          (or failed
+              (and action
+                   (cl-loop for diagnostics on openui--compile-errors
+                            until (eq diagnostics errors-before)
+                            thereis (not (equal (gethash "code" (car diagnostics)) "excess-args"))))))))
 
 (defun openui--compile-call (expr position top)
   "Compile call EXPR in POSITION, giving a TOP component its statement ID."
@@ -484,12 +491,10 @@ for arguments when COMPONENT is non-nil."
                (signature (or action (gethash name (openui-library-functions library)))))
           (if (not signature)
               (progn (openui--report "unknown-function" name) '(literal :null))
-            (let* ((errors openui--compile-errors)
-                   (params (openui--compile-params name args signature action)))
-              (cond ((and action (or (cdr params) (not (eq errors openui--compile-errors))))
-                     '(call "Action" nil ((array))))
-                    ((cdr params) '(literal :null))
-                    (t (list 'call name prefixed (mapcar #'cdr (car params))))))))))
+            (let ((params (openui--compile-params name args signature action)))
+              (if (cdr params)
+                  (if action '(call "Action" nil ((array))) '(literal :null))
+                (list 'call name prefixed (mapcar #'cdr (car params)))))))))
      (t
       (let ((signature (gethash name (openui-library-components library)))
             (id (if top openui--compile-statement
