@@ -31,7 +31,7 @@
 
 (cl-defstruct openui-element
   "A rendered component with source ID and per-occurrence identity."
-  type props id identity statement interaction)
+  type props id identity statement interaction pending-binding)
 
 (defconst openui--builtin-controls
   '((openui-render--input field "Input" "TextArea" "Select" "DatePicker" "Slider"

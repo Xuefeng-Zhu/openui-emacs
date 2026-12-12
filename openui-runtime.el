@@ -32,7 +32,12 @@
 
 (cl-defstruct openui-field
   "A renderer's field descriptor, including a possible binding."
-  name type value rules)
+  name type value rules pending-binding)
+
+(defun openui--field-pending-p (field)
+  "Return non-nil while FIELD may still acquire or change its binding."
+  (or (openui-field-pending-binding field)
+      (openui--pending-binding-p (openui-field-value field))))
 
 (define-error 'openui-tool-not-found "OpenUI tool not found")
 (define-error 'openui-mcp-error "OpenUI MCP request failed")
@@ -722,7 +727,9 @@ Coalesce reentrant calls."
               (puthash key (openui--boolean (eq (gethash "defaultChecked" (openui-element-props item)) t))
                        defaults)))
           (unless (zerop (hash-table-count defaults)) (setq value defaults))))
-      (make-openui-field :name name :type (downcase type) :value value :rules (openui--field-rules type props)))))
+      (make-openui-field :name name :type (downcase type) :value value
+                         :rules (openui--field-rules type props)
+                         :pending-binding (openui-element-pending-binding element)))))
 
 (defun openui-runtime-fields (runtime form)
   "Return all rendered fields in the FORM scope of RUNTIME."
@@ -764,7 +771,7 @@ Return a pair of the matching element and its enclosing form."
 (defun openui-runtime-write-field (runtime field value &optional form)
   "Write VALUE to FIELD in FORM using RUNTIME."
   (let ((binding (openui-field-value field)))
-    (unless (openui--pending-binding-p binding)
+    (unless (openui--field-pending-p field)
       (let* ((value (or value :null)) (key (openui-field-name field))
              (errors (openui--form-scope (openui-runtime-field-errors runtime) form))
              (diagnostic (openui-validate-field value (openui-field-rules field))))

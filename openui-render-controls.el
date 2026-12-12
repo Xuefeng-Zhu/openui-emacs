@@ -42,9 +42,9 @@
     (openui-runtime-read-field openui-render--runtime field openui-render--form)))
 
 (defun openui-render--field-pending-p ()
-  "Return non-nil while the current field's binding is unfinished."
+  "Return non-nil while the current field may still acquire or change its binding."
   (when-let* ((field (openui-element-field openui-render--element)))
-    (openui--pending-binding-p (openui-field-value field))))
+    (openui--field-pending-p field)))
 
 (defun openui-render--field-error (runtime field form)
   "Return the RUNTIME validation message for FIELD in FORM."

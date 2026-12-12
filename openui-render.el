@@ -144,7 +144,8 @@ action, or `submit' to also validate primary submissions.  Return NAME."
                         (openui-render--image-state type props))
                       (when (eq render 'openui-render--editable-table)
                         (gethash (cons 'editable-draft openui-render--id) openui-render--display-state))
-                      (when field (list (openui-render--read-field)
+                      (when field (list (openui--field-pending-p field)
+                                        (openui-render--read-field)
                                         (openui-render--field-error openui-render--runtime field
                                                                     openui-render--form)))
                       (when (or custom (memq render '(openui-render--button openui-render--list-item openui-render--list-block openui-render--input

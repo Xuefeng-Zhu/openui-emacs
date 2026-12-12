@@ -180,6 +180,62 @@
       (kill-buffer buffer)
       (openui-runtime-close runtime))))
 
+(ert-deftest openui-view-stream-keeps-a-possible-binding-read-only ()
+  (let* ((root "root = Stack([f,TextContent(\"Echo: \"+$name), Button(\"Send\")])\n")
+         (label (concat root "f = Input(\"name\", \"Your name\""))
+         (closed (concat label ", \"text\", null, $name)"))
+         (source (concat closed "\n$name = \"Bob\"")))
+    (dotimes (split (1+ (length source)))
+      (ert-info ((format "Split at %d" split))
+        (let* (events
+               (runtime (openui-runtime-create nil :on-event (lambda (event) (push event events))))
+               (parser (openui-parser-create))
+               (buffer (openui-view-mount runtime))
+               (expected (if (< split (length closed)) "Bob" "Ada")))
+          (unwind-protect
+              (with-current-buffer buffer
+                (openui-runtime-load runtime (openui-parser-push parser (substring source 0 split)))
+                (when (openui-runtime-find runtime "f")
+                  (if-let* ((widget (openui-render-test--field "f")))
+                      (openui-view-edit-field (widget-field-start widget) "Ada")
+                    (openui-runtime-write runtime "f" "Ada")))
+                (openui-runtime-load runtime (openui-parser-push parser (substring source split)))
+                (openui-runtime-load runtime (openui-parser-finish parser))
+                (let ((displayed (widget-value (openui-render-test--field "f"))))
+                  (openui-render-test--search (concat "Echo: " displayed))
+                  (openui-render-test--press "[Send]")
+                  (should (= (length events) 1))
+                  (should (openui-json-equal (gethash "formState" (car events))
+                                             (openui-object "$name" displayed)))
+                  (should (equal displayed expected))))
+            (kill-buffer buffer)
+            (openui-runtime-close runtime)))))
+    (dolist (binding-slot '(t nil))
+      (let* (event
+             (library (openui-library-load (expand-file-name "spec/library.json" openui--package-directory)))
+             (runtime (openui-runtime-create library :on-event (lambda (value) (setq event value))))
+             (parser (openui-parser-create library))
+             (buffer (openui-view-mount runtime)))
+        (unwind-protect
+            (with-current-buffer buffer
+              (unless binding-slot
+                (let ((signature (gethash "Input" (openui-library-components library))))
+                  (setf (openui-signature-params signature)
+                        (cl-remove-if #'openui-param-binding (openui-signature-params signature)))))
+              (openui-runtime-load runtime (openui-parser-push parser label))
+              (when binding-slot
+                (let* ((text "Your name [") (position (+ (openui-render-test--search text) (length text))))
+                  (should-error (openui-view-edit-field position "Ada") :type 'user-error))
+                (openui-runtime-load runtime (openui-parser-push parser ")")))
+              (let ((widget (openui-render-test--field "f")))
+                (openui-view-edit-field (widget-field-start widget) "Ada")
+                (should (equal (widget-value widget) "Ada")))
+              (openui-runtime-load runtime (openui-parser-finish parser))
+              (openui-render-test--press "[Send]")
+              (should (equal (openui--get (openui--get (gethash "formState" event) "name") "value") "Ada")))
+          (kill-buffer buffer)
+          (openui-runtime-close runtime))))))
+
 (ert-deftest openui-view-patch-updates-untouched-and-reset-defaults ()
   ;; Compare createStore.initialize and reset at upstream 1d57534.
   (dolist (case '(untouched reset written hydrated))

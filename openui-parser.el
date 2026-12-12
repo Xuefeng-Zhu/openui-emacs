@@ -69,6 +69,10 @@
                     (openui--token-start token) (openui--token-end token))))
       (_ "?"))))
 
+(defun openui--synthetic-token-p (token)
+  "Return non-nil if TOKEN was inserted to close a provisional expression."
+  (= (openui--token-start token) (openui--token-end token)))
+
 (defun openui--sequence (reader close)
   "Read delimited argument or array items from READER until CLOSE."
   (let (items)
@@ -78,7 +82,7 @@
                (next (and (equal close ")") (equal (openui--peek reader) close)
                           (aref (openui--reader-tokens reader) (openui--reader-index reader)))))
           ;; A synthetic close can still be preceded by more of the argument.
-          (when (and next (= (openui--token-start next) (openui--token-end next))
+          (when (and next (openui--synthetic-token-p next)
                      (eq (car expr) 'ref) (openui--state-name-p (nth 1 expr)))
             (setq expr (append expr '(t))))
           (push expr items))))
@@ -111,11 +115,12 @@
         ((and (eq kind 'state) (openui--accept reader "="))
          (list 'assign value (openui--expression reader 0)))
         ((and (not (eq kind 'state)) (openui--accept reader "("))
-         (let ((args (openui--sequence reader ")")))
+         (let* ((args (openui--sequence reader ")"))
+                (close (aref (openui--reader-tokens reader) (1- (openui--reader-index reader)))))
            (if (or (eq kind 'function)
                    (and (<= ?A (aref value 0) ?Z)
                         (not (openui--function-name-p (openui--reader-library reader) value))))
-               (list 'call value (eq kind 'function) args)
+               (list 'call value (eq kind 'function) args (openui--synthetic-token-p close))
              (list 'ref value))))
         ((not (eq kind 'function)) (list 'ref value))
         (t (throw 'openui-invalid nil))))
@@ -231,7 +236,7 @@
     ('array (cons 'array (mapcar fun (cdr expr))))
     ('object (cons 'object (mapcar (lambda (item) (cons (car item) (funcall fun (cdr item))))
                                    (cdr expr))))
-    ('call (list 'call (nth 1 expr) (nth 2 expr) (mapcar fun (nth 3 expr))))
+    ('call (list 'call (nth 1 expr) (nth 2 expr) (mapcar fun (nth 3 expr)) (nth 4 expr)))
     ((or 'assign 'unary) (list (car expr) (nth 1 expr) (funcall fun (nth 2 expr))))
     ('binary (list 'binary (nth 1 expr) (funcall fun (nth 2 expr)) (funcall fun (nth 3 expr))))
     ('conditional (cons 'conditional (mapcar fun (cdr expr))))
@@ -495,7 +500,9 @@ for arguments when COMPONENT is non-nil."
                    (if position '(discard) (list 'unknown name)))
           (let ((params (openui--compile-params name args signature nil t)))
             (if (cdr params) '(discard)
-              (list 'component name id (car params))))))))))
+              (list 'component name id (car params)
+                    (and (nth 4 expr) (not openui--compile-final)
+                         (seq-some #'openui-param-binding (openui-signature-params signature))))))))))))
 
 (defun openui--compile-expr (expr &optional position top)
   "Compile EXPR, distinguishing a value POSITION and the TOP expression."
