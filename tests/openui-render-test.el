@@ -1548,5 +1548,48 @@ chart = PieChart([\"Open\", \"Closed\"], [@Count(@Filter(tickets.rows, \"status\
       (openui-render-test--press-live "Title")
       (should (< (openui-render-test--search "Paint") (openui-render-test--search "Lights"))))))
 
+(ert-deftest openui-view-component-invalid-registration-leaves-library-unchanged ()
+  (let* ((library (openui-library-load (expand-file-name "spec/library.json" openui--package-directory)))
+         (spec (openui-library-spec library))
+         (properties (openui-object "item" (openui-object "type" "string")))
+         (valid (openui-object "type" "object" "properties" properties)))
+    (dolist (name '("inventorySlot" "_Inventory" "Query" "Count" "Set" "TextContent"))
+      (should-error (openui-define-component name valid #'ignore library)))
+    (dolist (schema (list (openui-object "type" "integer" "properties" (openui-object))
+                          (openui-object "properties" (openui-object "item" "string"))
+                          (openui-object "properties" properties "required" "item")
+                          (openui-object "properties" properties "required" ["missing"])
+                          (openui-object "properties" properties "required" ["item" "item"])))
+      (should-error (openui-define-component "InventorySlot" schema #'ignore library))
+      (should-not (gethash "InventorySlot" (openui-library-components library)))
+      (should-not (gethash "InventorySlot" (openui-library-definitions library))))
+    (should (eq spec (openui-library-spec library)))
+    (should-not (gethash library openui-render--custom))))
+
+(ert-deftest openui-view-component-duplicate-preserves-renderer-and-default ()
+  (let* ((library (openui-library-load (expand-file-name "spec/library.json" openui--package-directory)))
+         (schema (openui-object "type" "object" "required" ["item"]
+                                "properties" (openui-object
+                                              "item" (openui-object "type" "string")
+                                              "quantity" (openui-object "type" "integer" "default" 1))))
+         (runtime (openui-runtime-create library))
+         (buffer (openui-view-mount runtime)))
+    (unwind-protect
+        (with-current-buffer buffer
+          (openui-define-component
+           "InventorySlot" schema
+           (lambda (props)
+             (openui-render-line (format "%s x%d" (gethash "item" props) (gethash "quantity" props))))
+           library)
+          (should-error
+           (openui-define-component "InventorySlot" (openui-object "type" "object" "properties" (openui-object))
+                                    #'ignore library))
+          (should (eq schema (gethash "InventorySlot" (openui-library-definitions library))))
+          (openui-runtime-load runtime "root = InventorySlot(\"Kit\")")
+          (openui-render-test--search "Kit x1")
+          (should-not openui-view--diagnostics))
+      (kill-buffer buffer)
+      (openui-runtime-close runtime))))
+
 (provide 'openui-render-test)
 ;;; openui-render-test.el ends here

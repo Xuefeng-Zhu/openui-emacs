@@ -56,6 +56,23 @@ Functions run in the OpenUI view buffer."
 (defvar-local openui-view--active-modal-section nil)
 (defvar-local openui-view--modal-return nil)
 
+(defun openui-render--check-component-schema (name props)
+  "Check component NAME for a valid positional argument schema PROPS."
+  (let ((properties (openui--get props "properties"))
+        (required (openui--get props "required" [])))
+    (unless (and (equal (openui--get props "type" "object") "object")
+                 (hash-table-p properties))
+      (error "OpenUI component %s requires an object schema with properties" name))
+    (maphash
+     (lambda (key rule)
+       (unless (and (stringp key) (or (hash-table-p rule) (memq rule '(t :false))))
+         (error "Invalid property schema for %s.%s" name key)))
+     properties)
+    (unless (and (vectorp required)
+                 (= (length required) (length (seq-uniq required)))
+                 (seq-every-p (lambda (key) (gethash key properties)) required))
+      (error "Invalid required list for %s (expected a vector of unique declared properties)" name))))
+
 ;;;###autoload
 (defun openui-define-component (name props renderer &optional library interaction)
   "Register component NAME in LIBRARY with PROPS and RENDERER.
@@ -64,27 +81,29 @@ PROPS is an object schema with ordered \"properties\" and optional
 scratch buffer.  It may insert text or use the OpenUI rendering primitives.
 LIBRARY defaults to the bundled library.  INTERACTION can be the symbol
 `field' to collect and validate a named field, `button' for a default
-action, or `submit' to also validate primary submissions.  Return NAME."
+action, or `submit' to also validate primary submissions.  Return NAME.
+Signal an error if NAME is already registered in LIBRARY."
   (let* ((library (or library (openui-library-default)))
-         (custom (or (gethash library openui-render--custom)
-                     (puthash library (openui-object) openui-render--custom)))
          (components (openui-library-components library))
          (case-fold-search nil))
     (unless (and (stringp name) (string-match-p (rx string-start (in "A-Z") (* (in "A-Za-z0-9_")) string-end) name)
                  (not (member name (append '("Action" "Query" "Mutation") openui--builtins openui--actions)))
                  (not (gethash name (openui-library-functions library)))
                  (not (gethash name (openui-library-actions library)))
-                 (or (gethash name custom) (not (gethash name components))))
+                 (not (gethash name components))
+                 (not (gethash name (openui-library-definitions library))))
       (error "Invalid or duplicate OpenUI component %s" name))
-    (unless (and (hash-table-p (openui--get props "properties")) (functionp renderer))
-      (error "OpenUI components require an object schema and a renderer"))
+    (openui-render--check-component-schema name props)
+    (unless (functionp renderer)
+      (error "OpenUI component %s requires a renderer function" name))
     (unless (memq interaction '(nil field button submit))
       (error "Invalid OpenUI interaction role %s" interaction))
     (let* ((signature (openui--signature props nil))
            (spec (copy-hash-table (openui-library-spec library)))
            (schema (copy-hash-table (gethash "schema" spec)))
            (entries (copy-hash-table (or (gethash "properties" schema) (openui-object))))
-           (definitions (copy-hash-table (openui-library-definitions library))))
+           (definitions (copy-hash-table (openui-library-definitions library)))
+           (custom (or (gethash library openui-render--custom) (openui-object))))
       (setf (openui-signature-interaction signature) interaction)
       (puthash name signature components)
       (puthash name props definitions)
@@ -93,7 +112,8 @@ action, or `submit' to also validate primary submissions.  Return NAME."
       (puthash "$defs" definitions schema)
       (puthash "schema" schema spec)
       (setf (openui-library-definitions library) definitions (openui-library-spec library) spec)
-      (puthash name renderer custom))
+      (puthash name renderer custom)
+      (puthash library custom openui-render--custom))
     name))
 
 (defun openui-render--push-part (part)
