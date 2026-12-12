@@ -596,7 +596,12 @@ UNFINISHED-STATE pairs a pending statement with its trailing state token."
                            (aset cached stage (openui--compile statement library final)))))
           (puthash name (car result) compiled)
           (if (gethash name reached)
-              (dolist (diagnostic (cdr result)) (push diagnostic errors))
+              (dolist (diagnostic (cdr result))
+                ;; The next chunk can supply arguments to an unfinished call.
+                (unless (and incomplete (not final)
+                             (eq statement (openui-parser-tail parser))
+                             (equal (gethash "code" diagnostic) "missing-required"))
+                  (push diagnostic errors)))
             (when entry (push name orphans)))
           (when (eq (openui-statement-kind statement) 'query)
             (let ((deps (openui--query-reads statement statements reads)))

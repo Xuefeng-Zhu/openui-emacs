@@ -99,7 +99,9 @@ Use a recessed border when SUNK is non-nil."
                                          (openui-render--row-padding index count spare justify))
                                       ?\s))
                  (let ((openui-render--inline 'cell)) (openui-render-child child)))
-        (insert "\n")))))
+        (insert "\n")
+        ;; Save the break before the next cell trims trailing newlines.
+        (openui-render--save-text)))))
 
 (defun openui-render--column (children gap align)
   "Lay out CHILDREN vertically with GAP and horizontal ALIGN."
