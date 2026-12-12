@@ -124,10 +124,7 @@ Use a recessed border when SUNK is non-nil."
        (if row
            (openui-render--row-text
             children (pcase gap ("none" 0) ((or "xs" "s") 1) ("xl" 3) ("2xl" 4) (_ 2))
-            (if (and wrap (equal justify "between")
-                     (equal (openui-element-type openui-render--element) "Stack"))
-                "start" justify)
-            wrap)
+            justify wrap)
          (openui-render--column children
                                 (pcase gap ("2xl" "\n\n") ((or "l" "xl") "\n") (_ ""))
                                 (openui-render--prop "align")))))

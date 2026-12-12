@@ -1591,5 +1591,19 @@ chart = PieChart([\"Open\", \"Closed\"], [@Count(@Filter(tickets.rows, \"status\
       (kill-buffer buffer)
       (openui-runtime-close runtime))))
 
+(ert-deftest openui-view-stack-wrap-between-fits-one-row ()
+  (cl-letf (((symbol-function 'window-body-width) (lambda (&rest _) 80)))
+    (openui-render-test--view
+        "root = Stack([TextContent(\"A\"),TextContent(\"B\")],\"row\",\"none\",\"start\",\"between\",true)"
+      (should (equal (buffer-string) (concat "A" (make-string 78 ?\s) "B\n"))))))
+
+(ert-deftest openui-view-stack-wrap-between-justifies-each-row ()
+  (cl-letf (((symbol-function 'window-body-width) (lambda (&rest _) 6)))
+    (openui-render-test--view
+        (concat "root = Stack([TextContent(\"AA\"),TextContent(\"BB\"),"
+                "TextContent(\"CC\"),TextContent(\"DD\"),TextContent(\"EE\")],"
+                "\"row\",\"s\",\"start\",\"between\",true)")
+      (should (equal (buffer-string) "AA  BB\nCC  DD\nEE\n")))))
+
 (provide 'openui-render-test)
 ;;; openui-render-test.el ends here
