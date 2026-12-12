@@ -8,25 +8,38 @@
 (require 'openui)
 
 (defconst openui-demo--chunks
-  '("root = Card([header, intro, chart, form, more])\nheader = CardHeader(\"Trail planning\", "
+  '("root = Card([header, intro, chart, form, receipt, more])\nheader = CardHeader(\"Trail planning\", "
     "\"Weekend field notes\")\nintro = MarkDownRenderer(\"Pick a **trail** below.\\n"
     "- Ridge loop\\n- River walk\")\n"
     "chart = BarChart([\"Ridge\", \"River\"], [Series(\"Distance (km)\", [8, 5])])\n"
     "$name = \"\"\nform = Form(\"trail\", Buttons([send]), [FormControl(\"Your name\", "
     "Input(\"name\", \"Name\", \"text\", {required:true}, $name))])\n"
-    "send = Button(\"Request a trail plan\", @ToAssistant(\"Plan a trail day\", {name: $name}))\n"
+    "save = Mutation(\"save_request\", {name: $name})\n"
+    "latest = Query(\"latest_request\", {}, {name: \"none\"})\n"
+    "receipt = TextContent(\"Last request: \" + latest.name)\n"
+    "send = Button(\"Request a trail plan\", Action([@Run(save), @Run(latest), "
+    "@ToAssistant(\"Plan a trail day\", {name: $name})]))\n"
     "more = Accordion([AccordionItem(\"notes\", \"Field notes\", "
     "[TextContent(\"Bring water and check daylight before setting out.\")])])\n")
   "Chunks of the bundled offline response, in order.")
+
+(defun openui-demo--runtime ()
+  "Create a runtime with a private, in-memory trail request."
+  (let ((name "none"))
+    (openui-runtime-create
+     nil :tools (openui-object
+                 "save_request" (lambda (args)
+                                  (setq name (gethash "name" args))
+                                  args)
+                 "latest_request" (lambda (_args) (openui-object "name" name))))))
 
 ;;;###autoload
 (defun openui-demo ()
   "Replay a bundled OpenUI response into an interactive view.
 In batch mode, print the finished view."
   (interactive)
-  (let* ((library (openui-library-default))
-         (runtime (openui-runtime-create library))
-         (parser (openui-parser-create library))
+  (let* ((runtime (openui-demo--runtime))
+         (parser (openui-parser-create (openui-runtime-library runtime)))
          (buffer (openui-view-mount runtime (generate-new-buffer "*OpenUI Demo*") "Offline replay"))
          (remaining openui-demo--chunks)
          timer)
@@ -37,7 +50,10 @@ In batch mode, print the finished view."
                   (openui-runtime-close runtime))
                 nil t)
       (add-hook 'openui-to-assistant-functions
-                (lambda (event) (message "Offline replay: %s" (gethash "humanFriendlyMessage" event)))
+                (lambda (event)
+                  (message "Offline replay: %s for %s"
+                           (gethash "humanFriendlyMessage" event)
+                           (gethash "name" (gethash "context" (gethash "params" event)))))
                 nil t))
     (if noninteractive
         (unwind-protect

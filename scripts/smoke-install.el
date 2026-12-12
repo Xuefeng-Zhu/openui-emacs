@@ -52,6 +52,36 @@
                       "emacs -Q -L . -l openui -f openui-demo\n"
                       "emacs -Q -L . -l openui -f openui-chat-offline\n"))))))
 
+(ert-deftest openui-smoke-renderer-only-hello ()
+  (let* ((default-directory (file-name-as-directory (make-temp-file "openui-consumer-" t)))
+         (renderer (expand-file-name "openui"))
+         (emacs (expand-file-name invocation-name invocation-directory))
+         (process-environment (copy-sequence process-environment)))
+    (unwind-protect
+        (progn
+          (setenv "HOME" default-directory)
+          (setenv "EMACSLOADPATH" nil)
+          (make-directory renderer)
+          (dolist (source (file-expand-wildcards
+                           (expand-file-name "openui*.el" openui-smoke--checkout) t))
+            (copy-file source (expand-file-name (file-name-nondirectory source) renderer)))
+          (copy-directory (expand-file-name "spec" openui-smoke--checkout)
+                          (expand-file-name "spec" renderer))
+          (let ((output
+                 (openui-smoke--run
+                  emacs "-Q" "--batch" "-L" renderer "-l" "openui" "--eval"
+                  (prin1-to-string
+                   '(let ((runtime (openui-runtime-create)))
+                      (openui-runtime-load runtime "root = TextContent(\"Hello\")")
+                      (with-current-buffer (openui-view-mount runtime)
+                        (unless (and (derived-mode-p 'openui-view-mode)
+                                     (null openui-view--diagnostics))
+                          (error "Failed to render Hello: %S" openui-view--diagnostics))
+                        (princ (buffer-string))))))))
+            (openui-smoke--clean-output output)
+            (should (string-match-p "Hello" output))))
+      (delete-directory default-directory t))))
+
 (ert-deftest openui-smoke-install-from-checkout ()
   (let* ((default-directory (file-name-as-directory (make-temp-file "openui-install-" t)))
          (checkout (expand-file-name "checkout/"))
@@ -105,6 +135,7 @@
             (openui-smoke--clean-output output)
             (should (string-match-p "Trail planning" output))
             (should (string-match-p "Your name" output))
+            (should (string-match-p "Last request: none" output))
             (should (string-match-p "Offline replay +Done" output))
             (should (string-match-p "Wed" output))))
       (delete-directory default-directory t))))

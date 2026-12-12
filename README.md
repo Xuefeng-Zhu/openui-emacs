@@ -33,9 +33,39 @@ The last argument tells Emacs to use `openui.el` as the package's main file.
 (require 'openui)
 ```
 
+### Export the renderer and render Hello
+
+Git is required for the checkout and package-vc recipes. For a standalone
+installation, copy the Lisp sources, license and bundled LibrarySpec
+(`spec/library.json`) from the checkout into a new consumer directory.
+Keep `spec/` beside `openui.el`. The demos also need `examples/`, including
+the recorded chat stream, which the standalone export omits.
+
+```sh
+mkdir -p ../consumer/openui
+cp openui*.el LICENSE ../consumer/openui/
+cp -R spec ../consumer/openui/
+cd ../consumer
+emacs -Q -L openui -l openui
+```
+
+Evaluate this with `M-:` to display **Hello** in a native OpenUI buffer.
+
+```elisp
+(let ((runtime (openui-runtime-create)))
+  (openui-runtime-load runtime "root = TextContent(\"Hello\")")
+  (pop-to-buffer (openui-view-mount runtime)))
+```
+
 ## Try the demos
 
 Run `M-x openui-demo` to watch a sample response populate a standalone view. Use **TAB** and **S-TAB** to move between controls and **RET** to activate them. Run `M-x openui-chat-offline` to replay a bundled chat response through the same streaming code as live chat. Both demos run without an API key.
+
+In **Trail planning**, watch the heading appear before the form. Once the
+header says **Done**, tab to **Your name**, type `Ada`, then activate
+**Request a trail plan**. The button saves the name in memory, refreshes
+**Last request** from **none** to **Ada**, and reports **Plan a trail day
+for Ada** in the echo area. Closing the view discards the request.
 
 ### Try the demos from a checkout
 
@@ -121,7 +151,7 @@ A renderer can call `openui-render-child` for nested components and `openui-rend
 
 See [OpenUI Lang conformance](CONFORMANCE.md) for test coverage and results.
 
-From a checkout, run `make test`, `make compile`, and `make checkdoc`. Set `EMACS=/path/to/emacs` to select a binary. To run the suites without Make, use these commands from the repository root.
+From a checkout, run `make smoke` for the standalone Hello and package-vc demo checks. Run `make test`, `make compile`, and `make checkdoc`. Set `EMACS=/path/to/emacs` to select a binary. To run the suites without Make, use these commands from the repository root.
 
 ```sh
 emacs -Q --batch -L . -l tests/openui-test.el -l tests/openui-render-test.el \
