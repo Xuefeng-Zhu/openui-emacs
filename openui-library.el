@@ -350,9 +350,10 @@ Validate enumerated values only when FINAL is non-nil."
                       (let ((units (/ (float value) multiple)))
                         (< (abs (- units (round units))) 1e-10))))))))
 
-(defun openui--matches-p (library value schema final)
+(defun openui--matches-p (library value schema final &optional keep-null)
   "Check VALUE against SCHEMA in LIBRARY.
-Validate enumerated values only when FINAL is non-nil."
+Validate enumerated values only when FINAL is non-nil.
+KEEP-NULL permits explicit null entries in component arrays."
   (let* ((schema (openui--data-schema library schema))
          (slot (openui--slot library schema))
          (options (openui--options schema))
@@ -372,7 +373,7 @@ Validate enumerated values only when FINAL is non-nil."
             (or (not (and items (vectorp value)))
                 (seq-every-p
                  (lambda (item)
-                   (or (and (eq item :null) (eq (openui--slot library items) 'component))
+                   (or (and (eq item :null) (or keep-null (eq (openui--slot library items) 'component)))
                        (openui--matches-p library item items final)))
                  value))
             (or (not (hash-table-p value))

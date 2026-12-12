@@ -428,9 +428,7 @@ Preserve explicit null array elements when KEEP-NULL is non-nil."
           (cl-loop for item across value for index from 0
                    for checked = (openui--runtime-check evaluator item items
                                                        (openui--context-at context index)
-                                                       (and keep-null
-                                                            (or (eq (openui--slot library items) 'component)
-                                                                (openui--matches-p library :null items final))))
+                                                       keep-null)
                    when (cdr checked) do (setq invalid t)
                    when (car checked) do (push (car checked) filtered))
           (setq value (vconcat (nreverse filtered)))))
@@ -450,7 +448,7 @@ Preserve explicit null array elements when KEEP-NULL is non-nil."
                                       (openui--get (openui--get props key) "default"))))
               (puthash key default filtered)))
           (setq value filtered)))
-      (if (openui--matches-p library value schema final) (cons value invalid)
+      (if (openui--matches-p library value schema final keep-null) (cons value invalid)
         (openui--runtime-error evaluator context "Value does not match the schema")
         (cons nil t))))))
 

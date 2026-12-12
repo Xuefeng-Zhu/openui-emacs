@@ -241,6 +241,13 @@ display width when used in an aligned column."
           (when detail (openui-render-line detail 'openui-muted))
           (openui-render-child (gethash "topContent" props)))))))
 
+(defun openui-render--slider-bound (values index direction fallback)
+  "Find the next number in VALUES from INDEX in DIRECTION, or FALLBACK."
+  (or (cl-loop for next = (+ index direction) then (+ next direction)
+               while (and (<= 0 next) (< next (length values)))
+               when (numberp (aref values next)) return (aref values next))
+      fallback))
+
 (defun openui-render--slide (id index min max amount &optional absolute)
   "Adjust slider ID at INDEX by AMOUNT, bounded by MIN and MAX.
 When ABSOLUTE is non-nil, use AMOUNT as the new value."
@@ -249,8 +256,8 @@ When ABSOLUTE is non-nil, use AMOUNT as the new value."
                                                (openui-element-field (car found)) (cdr found)))
            (values (if (and (vectorp current) (> (length current) index))
                        (copy-sequence current) (vector min)))
-           (lower (if (> index 0) (aref values (1- index)) min))
-           (upper (if (< (1+ index) (length values)) (aref values (1+ index)) max))
+           (lower (openui-render--slider-bound values index -1 min))
+           (upper (openui-render--slider-bound values index 1 max))
            (number (if absolute amount (+ (aref values index) amount))))
       (aset values index (min upper (max lower number)))
       (openui-render--write id values))))
@@ -292,20 +299,23 @@ STEP sets the spacing when DISCRETE is non-nil.  Start with CURRENT."
          (final (openui-program-final (openui-frame-program openui-render--frame))))
     (openui-render-line (format "%s (%s to %s)" label min max) 'openui-heading)
     (cl-loop for number across values for index from 0
-             for low = (if (> index 0) (aref values (1- index)) min)
-             for high = (if (< (1+ index) (length values)) (aref values (1+ index)) end)
+             count (numberp number) into handle
+             when (numberp number)
              do (if (not final)
                     (openui-render-line number 'openui-muted)
                   (openui-render-button "[-]" (list #'openui-render--slide openui-render--id index min end (- step))
-                                        (format "Decrease %s (%d)" label (1+ index)))
+                                        (format "Decrease %s (%d)" label handle))
                   (insert " ")
                   (openui-render-button
                    (openui--string number)
-                   (list #'openui-render--choose-slider openui-render--id index low high min end step discrete number)
-                   (format "Set %s (%d), %s" label (1+ index) (if discrete "stepped choices" "numeric entry")))
+                   (list #'openui-render--choose-slider openui-render--id index
+                         (openui-render--slider-bound values index -1 min)
+                         (openui-render--slider-bound values index 1 end)
+                         min end step discrete number)
+                   (format "Set %s (%d), %s" label handle (if discrete "stepped choices" "numeric entry")))
                   (insert " ")
                   (openui-render-button "[+]" (list #'openui-render--slide openui-render--id index min end step)
-                                        (format "Increase %s (%d)" label (1+ index)))
+                                        (format "Increase %s (%d)" label handle))
                   (openui-render--end-line)))))
 
 (defun openui-render--input ()

@@ -1298,6 +1298,59 @@ chart = PieChart([\"Open\", \"Closed\"], [@Count(@Filter(tickets.rows, \"status\
     (should (button-at position))
     (openui-view-activate position)))
 
+(ert-deftest openui-view-mixed-scalar-children-before-finish ()
+  (openui-render-test--docs-view (openui-runtime-create)
+    (openui-runtime-load
+     runtime (openui-parser-push
+              (openui-parser-create)
+              "root = Stack([\"badge\", null, [42, missing, false], TextContent(\"tail\")])"))
+    (goto-char (point-min))
+    (dolist (text '("badge" "42" "false" "tail"))
+      (should (search-forward text nil t)))))
+
+(defmacro openui-render-test--nullable-block (source prop &rest body)
+  "Check PROP in streamed SOURCE and run BODY after completion."
+  (declare (indent 2))
+  `(openui-render-test--docs-view (openui-runtime-create)
+     (let ((parser (openui-parser-create))
+           (source (concat "root = Stack([block,TextContent(\"OK\")])\nblock = " ,source)))
+       (dolist (final '(nil t))
+         (openui-runtime-load runtime (if final (openui-parser-finish parser)
+                                        (openui-parser-push parser source)))
+         (let* ((block (car (openui-runtime-find runtime "block")))
+                (items (gethash ,prop (openui-element-props block))))
+           (should (= (length items) 3))
+           (should (eq (aref items 1) :null)))
+         (should-not (openui-frame-errors (openui-runtime-frame runtime)))
+         (should-not openui-view--diagnostics)
+         (openui-render-test--search "OK"))
+       ,@body)))
+
+(ert-deftest openui-view-nullable-tags ()
+  (openui-render-test--nullable-block "TagBlock([\"A\",null,\"B\"])" "tags"
+    (openui-render-test--search "[A] [B]")))
+
+(ert-deftest openui-view-nullable-images ()
+  (openui-render-test--nullable-block
+      "ImageGallery([{src:\"a.png\",alt:\"A\"},null,{src:\"b.png\",alt:\"B\"}])" "images"
+    (openui-render-test--search "[Image: A]")
+    (openui-render-test--search "[Image: B]")
+    (should-not (string-match-p (regexp-quote "[Preview 3]") (buffer-string)))
+    (openui-render-test--press-live "[Preview 2]")
+    (openui-render-test--search "[Image: B]")))
+
+(ert-deftest openui-view-nullable-slider ()
+  (openui-render-test--nullable-block
+      "Slider(\"score\",\"discrete\",0,10,1,[1,null,3],\"Scores\")" "defaultValue"
+    (openui-render-test--search "[-] 1 [+]")
+    (should (= (how-many (regexp-quote "[+]") (point-min) (point-max)) 2))
+    (openui-view-activate (+ 6 (openui-render-test--search "[-] 3 [+]")))
+    (openui-render-test--search "[-] 4 [+]")
+    (openui-render-test--search "OK")
+    (let ((field (openui-element-field (car (openui-runtime-find runtime "block")))))
+      (should (equal (openui-runtime-read-field runtime field nil) [1 :null 4])))
+    (should-not openui-view--diagnostics)))
+
 (ert-deftest openui-view-docs-signup-streams-and-submits ()
   (let* (events
          (runtime (openui-runtime-create nil :on-event (lambda (event) (push event events))))

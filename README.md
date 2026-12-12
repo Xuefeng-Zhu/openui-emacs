@@ -119,6 +119,8 @@ A renderer can call `openui-render-child` for nested components and `openui-rend
 
 ## Tests
 
+See [OpenUI Lang conformance](CONFORMANCE.md) for test coverage and results.
+
 From a checkout, run `make test`, `make compile`, and `make checkdoc`. Set `EMACS=/path/to/emacs` to select a binary. To run the suites without Make, use these commands from the repository root.
 
 ```sh

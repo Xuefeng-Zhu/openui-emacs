@@ -251,7 +251,7 @@ Constrain its display to SIZE pixels when provided."
 
 (defun openui-render--gallery ()
   "Draw image thumbnails or the selected keyboard-navigable preview."
-  (let* ((items (vconcat (openui-render--prop "images")))
+  (let* ((items (vconcat (seq-remove (lambda (item) (eq item :null)) (openui-render--prop "images"))))
          (count (length items))
          (selected (and (integerp openui-render--local) (< openui-render--local count)
                         openui-render--local)))
