@@ -240,19 +240,25 @@ bytewise SSE decoding, loopback HTTP streaming through both transports,
 and interactions in the live chat. The conformance runner verifies vendored fixture paths and bytes when the upstream sibling
 checkout is present. [Makefile](Makefile), [Fixture MIT notice](tests/fixtures/LICENSE).
 
-The renderer review verification ran on Emacs 30.1 with the Makefile's
+The renderer review follow-up ran on Emacs 30.1 with the Makefile's
 batch commands and the upstream checkout at `1d57534`. The relocated Emacs
 launcher supplied its portable dump and disabled native JIT compilation and
 subr trampolines for the test processes. The ERT run loaded all five test
 files, including the strict compile test, and mounted the published sign-up,
 usage, ticket tracker, order, sales, and incremental-editing examples.
 
+The mounted field regression checks the displayed and submitted values at
+all 128 split points of the reported stream and checks that unbound fields
+still accept edits. The mounted action regression checks that surplus
+arguments leave a diagnostic and that each valid Copy button activation
+sends exactly one event with the declared parameters.
+
 | Suite | Passing |
 | --- | ---: |
 | OpenUI Lang 1.0 Level 1 programs | 59 / 59 |
 | OpenUI Lang 1.0 Level 2 headless interactions | 12 / 12 |
 | Streaming fixtures across 410 chunkings | 4 / 4 |
-| ERT tests across all five files | 116 / 116 |
+| ERT tests across all five files | 118 / 118 |
 | Package-vc and README smoke tests | 2 / 2 |
 | Upstream fixture paths and bytes | 144 / 144 |
 | Strict byte compilation | 18 files, 0 compiler warnings |
