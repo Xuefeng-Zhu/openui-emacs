@@ -1,9 +1,12 @@
 EMACS ?= emacs
-BATCH = $(EMACS) -Q --batch -L .
+CHECKED = sh scripts/check-output.sh $(EMACS) -Q --batch
+BATCH = $(CHECKED) -L .
+PACKAGE_LINT_DIR ?= ../package-lint
 SOURCES = $(wildcard openui*.el)
 
-.PHONY: test conformance compile checkdoc example clean
+.PHONY: test conformance compile checkdoc smoke lint example clean
 test:
+	sh tests/ci-output.sh
 	$(BATCH) -l tests/openui-test.el -l tests/openui-render-test.el -l tests/openui-prompt-test.el -l tests/openui-llm-test.el -l tests/openui-chat-test.el -f ert-run-tests-batch-and-exit
 	$(MAKE) conformance
 
@@ -16,8 +19,16 @@ compile:
 checkdoc:
 	$(BATCH) -l tests/openui-checkdoc.el -- $(SOURCES) $(wildcard tests/*.el) $(wildcard examples/*.el) $(wildcard scripts/*.el)
 
+smoke:
+	$(CHECKED) -l scripts/smoke-install.el -f ert-run-tests-batch-and-exit
+
+lint:
+	$(CHECKED) -L $(PACKAGE_LINT_DIR) -l package-lint \
+		--eval '(setq package-lint-main-file "openui.el")' \
+		-f package-lint-batch-and-exit $(SOURCES)
+
 example:
-	$(BATCH) -l examples/stream.el
+	$(EMACS) -Q --batch -L . -l examples/stream.el
 
 clean:
 	rm -f $(SOURCES:.el=.elc)
