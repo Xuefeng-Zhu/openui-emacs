@@ -42,6 +42,144 @@
   "Return the current root of RUNTIME."
   (openui-frame-root (openui-runtime-frame runtime)))
 
+(ert-deftest openui-form-defaults-before-required-checks ()
+  (let* ((runtime (openui-runtime-create))
+         (frame (openui-runtime-load runtime "root = Form(\"signup\", Buttons([Button(\"Send\")]))")))
+    (should-not (openui-frame-errors frame))
+    (should (equal (openui-test--prop (openui-frame-root frame) "fields") []))
+    (should (openui-test--prop (openui-frame-root frame) "buttons"))
+    (let ((bad (openui-runtime-load runtime "root = Form(\"signup\")")))
+      (should (equal (gethash "code" (car (openui-frame-errors bad))) "missing-required")))))
+
+(ert-deftest openui-each-locals-do-not-escape-into-statements ()
+  (dolist (definition '("y = x + 1" "y = alias + 1\nalias = x"))
+    (let* ((runtime (openui-runtime-create))
+           (frame (openui-runtime-load
+                   runtime (concat "x = 100\n" definition "\n"
+                                   "root = TextContent(\"\" + @Each([1,2], \"x\", x + y))"))))
+      (should (equal (openui-test--prop (openui-frame-root frame) "text") "102,103")))))
+
+(ert-deftest openui-invalid-expressions-recover-before-next-statement ()
+  (let ((runtime (openui-runtime-create)) (parser (openui-parser-create)))
+    (openui-parser-push parser "bad = TextContent(1 + )\nunfinished = true ? 1 :\n")
+    (should (openui-program-incomplete
+             (openui-parser-push parser "root = false ? TextContent(\"yes\") :\n")))
+    (openui-parser-push parser "TextContent(\"no\")")
+    (let ((frame (openui-runtime-load runtime (openui-parser-finish parser))))
+      (should (equal (openui-test--prop (openui-frame-root frame) "text") "no"))
+      (should (equal (mapcar (lambda (error) (gethash "statementId" error)) (openui-frame-errors frame))
+                     '("bad" "unfinished"))))
+    (openui-parser-push parser "root = TextContent(\"next\")")
+    (should-not (openui-program-errors (openui-parser-finish parser)))))
+
+(ert-deftest openui-merge-closes-truncated-base-before-append ()
+  (let* ((source (concat "root = Stack([title,tail])\ntitle = TextContent(\"head\")\n"
+                         "tail = TextContent(\"tail"))
+         (patch "root = Stack([title,tail,extra])\nextra = TextContent(\"more\")")
+         (frame (openui-runtime-load (openui-runtime-create) (openui-merge source patch))))
+    (should-not (openui-frame-errors frame))
+    (should-not (openui-program-incomplete (openui-frame-program frame)))
+    (should (equal (mapcar (lambda (child) (openui-test--prop child "text"))
+                           (openui-test--prop (openui-frame-root frame) "children"))
+                   '("head" "tail" "more")))))
+
+(ert-deftest openui-stream-fence-discards-only-provisional-state ()
+  (let* ((prefix "$tmp = \"old\"\n")
+         (block "```openui-lang\nroot = Button(\"Go\")\n```")
+         (source (concat prefix block)))
+    (dotimes (split (1+ (length source)))
+      (let* (event (parser (openui-parser-create))
+             (runtime (openui-runtime-create nil :on-event (lambda (value) (setq event value)))))
+        (openui-runtime-load runtime (openui-parser-push parser (substring source 0 split)))
+        (openui-runtime-load runtime (openui-parser-push parser (substring source split)))
+        (openui-runtime-load runtime (openui-parser-finish parser))
+        (should (openui-runtime-click runtime "root"))
+        (should (openui-json-equal (gethash "formState" event) (openui-object)))))
+    (let ((runtime (openui-runtime-create nil :state (openui-object "$saved" 1)))
+          (parser (openui-parser-create)))
+      (openui-runtime-load runtime "root = Button(\"Before\")\n$kept = 2")
+      (openui-runtime-load runtime (openui-parser-push parser (concat prefix "$kept = 3\n$saved = 4\n")))
+      (openui-runtime-set runtime "$tmp" "edited")
+      (openui-parser-push parser block)
+      (openui-runtime-load runtime (openui-parser-finish parser))
+      (should (openui-json-equal (openui-runtime-state runtime)
+                                 (openui-object "$saved" 1 "$kept" 2 "$tmp" "edited"))))))
+
+(ert-deftest openui-provider-coalesces-overdue-polls-on-edit ()
+  (let* (ticks calls cancelled
+         (provider (lambda (name args resolve reject)
+                     (push name calls)
+                     (if (equal name "lookup")
+                         (funcall resolve (openui-object "label" (gethash "id" args)))
+                       (funcall reject "Unknown tool" "tool-not-found"))
+                     nil))
+         (runtime (openui-runtime-create
+                   nil :provider provider
+                   :schedule (lambda (_seconds tick)
+                               (push tick ticks)
+                               (lambda () (push tick cancelled))))))
+    (unwind-protect
+        (progn
+          (openui-runtime-load runtime
+                               (concat "root = TextContent(item.label)\n"
+                                       "item = Query(\"lookup\", {id:\"Ada\"}, {label:\"Waiting\"}, 1)\n"
+                                       "peer = Query(\"lookup\", {id:\"Ada\"}, {}, 1)"))
+          (should (equal (openui-test--prop (openui-test--root runtime) "text") "Ada"))
+          (should (= (length ticks) 2))
+          (openui-runtime-begin-edit runtime)
+          (mapc #'funcall ticks)
+          (should (equal calls '("lookup")))
+          (openui-runtime-apply-patch runtime "root = TextContent(\"Hello \" + item.label)")
+          (should (equal calls '("lookup" "lookup")))
+          (should (equal (openui-test--prop (openui-test--root runtime) "text") "Hello Ada")))
+      (openui-runtime-close runtime))
+    (should (= (length cancelled) 2))))
+
+(ert-deftest openui-tool-argument-errors-report-and-recover ()
+  (dolist (kind '("Query" "Mutation"))
+    (let* ((fail t) reports
+           (runtime (openui-runtime-create
+                     (openui-conformance-library)
+                     :functions (openui-object "Upper" (lambda (_) (if fail (error "Failure") "OK")))
+                     :tools (openui-object "test" (lambda (_) t))
+                     :on-errors (lambda (errors) (push errors reports)))))
+      (openui-runtime-load runtime
+                           (format "root = Button(\"Go\", @Run(job))\njob = %s(\"test\", {tag:@Upper(\"x\")})"
+                                   kind))
+      (when (equal kind "Mutation") (openui-runtime-click runtime "root"))
+      (let ((errors (openui-frame-errors (openui-runtime-frame runtime))))
+        (should (= (length errors) 1))
+        (should (equal (gethash "statementId" (car errors)) "job"))
+        (should (equal (gethash "code" (car errors)) "runtime-error")))
+      (setq fail nil)
+      (openui-runtime-click runtime "root")
+      (should (equal (mapcar #'length reports) '(0 1)))
+      (should-not (openui-frame-errors (openui-runtime-frame runtime))))))
+
+(ert-deftest openui-edit-retains-or-cancels-mutation-continuations ()
+  (dolist (remove '(nil t))
+    (let* (reply events outcomes
+           (runtime (openui-runtime-create
+                     nil :provider (lambda (_tool _args resolve _reject) (setq reply resolve) nil)
+                     :on-event (lambda (event) (push (gethash "humanFriendlyMessage" event) events)))))
+      (openui-runtime-load runtime
+                           (concat "root = Stack([title,save])\ntitle = TextContent(\"Before\")\n"
+                                   "save = Button(\"Save\", Action([@Run(m),@ToAssistant(\"saved\")]))\n"
+                                   "m = Mutation(\"write\", {})"))
+      (openui-runtime-click runtime "save" (lambda (ok) (push ok outcomes)))
+      (openui-runtime-apply-patch runtime (if remove "m = null" "title = TextContent(\"After\")"))
+      (when remove (should (equal outcomes '(nil))))
+      (funcall reply t)
+      (should (equal outcomes (list (not remove))))
+      (should (equal events (unless remove '("saved")))))))
+
+(ert-deftest openui-new-program-clears-previous-render-diagnostic ()
+  (let* (reports (runtime (openui-runtime-create nil :on-errors (lambda (errors) (push errors reports)))))
+    (openui-runtime-load runtime "root = Button(\"Old\")")
+    (openui-runtime-render-view runtime (lambda (_) (error "View failed")))
+    (openui-runtime-load runtime "root = Button(\"New\")")
+    (should (equal (mapcar #'length reports) '(0 1)))))
+
 (ert-deftest openui-stream-reuses-plain-prefix-until-source-needs-preparation ()
   (let* ((parser (openui-parser-create))
          (runtime (openui-runtime-create))

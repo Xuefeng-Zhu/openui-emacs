@@ -21,7 +21,7 @@
 
 (cl-defstruct (openui-parser (:constructor openui--make-parser))
   "Streaming parser with a reusable cache of complete statements."
-  library bytes prefix statements order compiled finished tail
+  library bytes prefix statements order compiled finished tail invalid
   (decoded "") (decoded-bytes 0) (prepared-bytes 0) (plain-prefix "") (plain-tail ""))
 
 (cl-defstruct openui--reader
@@ -30,7 +30,7 @@
 
 (cl-defstruct openui--scan
   "Completed statements and a provisional tail from one scan."
-  completed tail consumed incomplete trailing-state)
+  completed tail consumed incomplete trailing-state invalid invalid-tail)
 
 (defconst openui--brackets '(("(" . ")") ("[" . "]") ("{" . "}"))
   "Matching closing delimiters.")
@@ -179,7 +179,7 @@
   (pcase-let* ((`(,tokens . ,open-string) (openui--lex source))
                (consumed 0) (size (length source))
                (completed nil) (current nil) (brackets nil) (branches nil)
-               (header nil))
+               (header nil) (invalid nil))
     (cl-loop for token across tokens for kind = (openui--token-kind token) do
              (cond
               ((eq kind 'newline)
@@ -187,13 +187,18 @@
                  (cond
                   ((memq header '(equals malformed))
                    (setq header nil current nil consumed end))
-                  ((not (or brackets branches))
+                  ((not brackets)
                    (let ((next (string-match "[^ \t\r\n\f\v]" source end)))
-                     (when (and next (/= (aref source next) ??))
-                       (when-let* ((stmt (openui--parse-statement current source
-                                                                 (openui--token-start token) library)))
-                         (push stmt completed))
-                       (setq header nil current nil consumed end)))))))
+                     (when (and next (/= (aref source next) ??)
+                                (or (not branches)
+                                    ;; A new assignment cannot finish a ternary.
+                                    (string-match-p "\\`\\$?[A-Za-z_][A-Za-z_0-9]*[ \t]*=[^=]"
+                                                    (substring source next))))
+                       (let* ((name (and current (openui--token-value (car (last current)))))
+                              (stmt (openui--parse-statement current source (openui--token-start token) library)))
+                         (cond (stmt (push stmt completed))
+                               ((eq header 'expression) (push name invalid))))
+                       (setq header nil current nil branches nil consumed end)))))))
               ((null header)
                (if (memq kind '(name state))
                    (setq header 'equals current (list token))
@@ -212,7 +217,7 @@
                        ((or (openui--value-token-p kind) (equal kind "}"))
                         (while (eq (car branches) 'no) (pop branches)))))
                (push token current))))
-    (let* ((incomplete (and (eq header 'expression) (or brackets open-string) t))
+    (let* ((incomplete (and (eq header 'expression) (or brackets open-string branches) t))
            (last (car current))
            (trailing-state
             (when (and last (eq (openui--token-kind last) 'state)
@@ -223,12 +228,24 @@
                                            (equal (openui--token-value token) name)))
                                     (cdr current))
                   name)))))
-      (dolist (close brackets)
-        (push (make-openui--token :kind close :start size :end size) current))
-      (make-openui--scan :completed (nreverse completed) :consumed consumed
-                         :trailing-state trailing-state
-                         :incomplete incomplete
-                         :tail (openui--parse-statement current source size library)))))
+      (let* ((first (car (last current)))
+             (name (and (eq header 'expression) (openui--token-value first))))
+        (dolist (close brackets)
+          (push (make-openui--token :kind close :start size :end size) current))
+        (let ((tail (openui--parse-statement current source size library)))
+          ;; Save the same closures the reader saw, so a later edit can
+          ;; append statements without extending a string or argument list.
+          (when (and tail incomplete)
+            (let ((start (openui--token-start first)))
+              (setf (openui-statement-source tail)
+                    (concat (if open-string
+                                (concat (substring source start (openui--token-start last))
+                                        (json-serialize (openui--token-value last)))
+                              (openui-statement-source tail))
+                            (string-join brackets)))))
+          (make-openui--scan :completed (nreverse completed) :consumed consumed
+                             :trailing-state trailing-state :incomplete incomplete :tail tail
+                             :invalid invalid :invalid-tail (and (not tail) name)))))))
 
 (defun openui--map-children (fun expr)
   "Map FUN over the immediate children of EXPR."
@@ -454,7 +471,7 @@ for arguments when COMPONENT is non-nil."
              (default (openui-param-default param)))
         (cond
          ((or (not arg) (equal arg '(literal :null)))
-          (when required
+          (when (and required (not (and component default)))
             (openui--report (if arg "null-required" "missing-required") name path signature)
             (when (or (not default) (and action arg)) (setq failed t)))
           (setq arg (and default (list 'literal default))))
@@ -679,7 +696,7 @@ Use FINAL when deciding whether to expose a partial byte or marker."
                      (not (string-match-p "\\`[ \t\r\n]*[?]" (substring source (length prefix))))))
       (setf (openui-parser-statements parser) (openui-object)
             (openui-parser-order parser) nil
-            (openui-parser-tail parser) nil)
+            (openui-parser-tail parser) nil (openui-parser-invalid parser) nil)
       (setq prefix ""))
     (let* ((scan (openui--scan-source (substring source (length prefix))
                                       (openui-parser-library parser)))
@@ -695,7 +712,8 @@ Use FINAL when deciding whether to expose a partial byte or marker."
           (unless (gethash name statements) (push name order))
           (puthash name statement statements)))
       (when (equal tail previous-tail) (setq tail previous-tail))
-      (setf (openui-parser-prefix parser) (substring source 0 (+ (length prefix) (openui--scan-consumed scan)))
+      (setf (openui-parser-invalid parser) (nconc (openui--scan-invalid scan) (openui-parser-invalid parser))
+            (openui-parser-prefix parser) (substring source 0 (+ (length prefix) (openui--scan-consumed scan)))
             (openui-parser-order parser) order
             (openui-parser-tail parser) tail)
       (when (and tail (or final (not incomplete) (not (gethash (openui-statement-name tail) statements))))
@@ -706,8 +724,14 @@ Use FINAL when deciding whether to expose a partial byte or marker."
         (unless (gethash (openui-statement-name tail) statements)
           (push (openui-statement-name tail) order))
         (puthash (openui-statement-name tail) tail statements))
-      (openui--build-program parser statements (reverse order) final incomplete
-                             (not (string-blank-p source)) unfinished-state))))
+      (let ((program (openui--build-program parser statements (reverse order) final incomplete
+                                            (not (string-blank-p source)) unfinished-state)))
+        (when (and final order)
+          (dolist (name (cons (openui--scan-invalid-tail scan) (openui-parser-invalid parser)))
+            (when name
+              (push (openui--diagnostic "parser" "parse-failed" "Invalid expression" name)
+                    (openui-program-errors program)))))
+        program))))
 
 (defun openui--parser-snapshot (parser final)
   "Return a snapshot of PARSER, containing parser failures as diagnostics.
@@ -753,7 +777,7 @@ after finishing starts a new stream."
           (openui-parser-prepared-bytes parser) 0
           (openui-parser-plain-prefix parser) "" (openui-parser-plain-tail parser) ""
           (openui-parser-order parser) nil (openui-parser-statements parser) (openui-object)
-          (openui-parser-tail parser) nil
+          (openui-parser-tail parser) nil (openui-parser-invalid parser) nil
           (openui-parser-finished parser) nil))
   (setf (openui-parser-bytes parser)
         (concat (openui-parser-bytes parser) (openui--source-bytes chunk)))

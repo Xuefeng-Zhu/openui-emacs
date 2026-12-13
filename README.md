@@ -130,7 +130,62 @@ Load a separate LibrarySpec for each runtime that needs its own component regist
   (pop-to-buffer (openui-view-mount status-runtime)))
 ```
 
-A renderer can call `openui-render-child` for nested components and `openui-render-button` for native controls. Hosts can supply a tool provider for queries and mutations. [Host-tool recipe](NOTES.md#host-tools).
+A renderer can call `openui-render-child` for nested components and `openui-render-button` for native controls. See [Host tools](#host-tools) and [Custom functions and actions](#custom-functions-and-actions) for host integration.
+
+## Host tools
+
+A provider receives a tool name, an argument object and two callbacks. Call `resolve` with a JSON value or `reject` with a message. Asynchronous providers can return a function that cancels outstanding work. This offline example returns the rendered text and closes the runtime even on error.
+
+```elisp
+(require 'openui)
+(let* ((provider (lambda (name args resolve reject)
+                   (if (equal name "lookup")
+                       (funcall resolve (openui-object "label" (gethash "id" args)))
+                     (funcall reject "Unknown tool" "tool-not-found"))
+                   nil))
+       (runtime (openui-runtime-create nil :provider provider)))
+  (unwind-protect
+      (let ((frame (openui-runtime-load
+                    runtime (concat "root = TextContent(item.label)\n"
+                                    "item = Query(\"lookup\", {id:\"Ada\"}, {label:\"Waiting\"})"))))
+        (gethash "text" (openui-element-props (openui-frame-root frame))))
+    (openui-runtime-close runtime)))
+```
+
+For a mounted view, keep the runtime open until the view is finished. The [provider tests](tests/openui-test.el) show how to cancel a request when its arguments change and ignore late replies.
+
+For streamed edits, call `openui-runtime-begin-edit` before the first delta. Finish with `openui-runtime-apply-patch` or `openui-runtime-cancel-edit`. During the edit the previous view remains visible, actions pause and overdue polls wait. A pending mutation can resume its action plan after a patch that preserves the mutation. Removing or replacing the mutation, or settling it while the edit is still streaming, ends the plan with a failed completion callback.
+
+## Custom functions and actions
+
+Start with a fresh copy of the bundled LibrarySpec. Declare parameters under `schema.functions` or `schema.actions`, then pass the positional order to `openui-library-from-spec`. Functions also declare a return schema and receive a synchronous implementation. Actions deliver their named parameters to the host's `:on-event` callback.
+
+```elisp
+(require 'openui)
+(let* ((file (expand-file-name "spec/library.json"
+                               (file-name-directory (locate-library "openui"))))
+       (spec (openui-read-json file))
+       (schema (gethash "schema" spec))
+       (string-rule (openui-object "type" "string"))
+       (params (openui-object "type" "object" "required" ["text"]
+                              "properties" (openui-object "text" string-rule))))
+  (puthash "functions" (openui-object "Upper" (openui-object "params" params "returns" string-rule)) schema)
+  (puthash "actions" (openui-object "CopyToClipboard" (openui-object "params" params)) schema)
+  (let* ((order (openui-object "Upper" ["text"] "CopyToClipboard" ["text"]))
+         (library (openui-library-from-spec spec order))
+         (runtime (openui-runtime-create
+                   library :functions (openui-object "Upper" (lambda (args) (upcase (gethash "text" args))))
+                   :on-event (lambda (event) (message "%S" (gethash "params" event))))))
+    (unwind-protect
+        (progn
+          (openui-runtime-load runtime "root = Button(\"Copy\", @CopyToClipboard(@Upper(\"abc\")))")
+          (openui-runtime-click runtime "root"))
+      (openui-runtime-close runtime))))
+```
+
+The example logs the event parameters. The host decides how to handle clipboard access. See the [sales and order examples](tests/openui-render-test.el) for multi-argument schemas with defaults.
+
+Form buttons validate assistant submissions and mutations in every visual variant. Use a local `@Set` or `@Reset` action for cancellation without submitting the form.
 
 ## Implemented
 

@@ -16,7 +16,7 @@
 
 (cl-defstruct (openui-runtime (:constructor openui--make-runtime))
   "Host-independent instance of a mounted OpenUI program."
-  library program source frame state defaults state-overrides
+  library program source frame state defaults state-overrides provisional
   forms field-errors functions provider tools work enabled dismissals
   on-event on-errors last-errors interaction-errors render-error last-view
   schedule collate listeners event-listeners epoch updating dirty closed
@@ -24,7 +24,7 @@
 
 (cl-defstruct openui--work
   "Lifecycle of a single query or mutation."
-  kind expr status data error fingerprint request cancel refresh query needs-refresh)
+  kind expr status data error fingerprint request cancel refresh query needs-refresh argument-errors done)
 
 (cl-defstruct openui--query
   "Shared request and result for the active queries with one fingerprint."
@@ -101,7 +101,7 @@ COLLATE compares two strings, returning a negative, zero, or positive number."
       (maphash (lambda (scope fields) (puthash scope (copy-hash-table fields) forms)) form-state))
     (openui--make-runtime
      :library library :program (make-openui-program :statements (openui-object))
-     :state state :state-overrides overrides :defaults (openui-object)
+     :state state :provisional (openui-object) :state-overrides overrides :defaults (openui-object)
      :forms forms :field-errors (openui-object) :functions functions
      :provider provider :tools tools :work (openui-object) :enabled (or provider tools)
      :dismissals (make-hash-table :test #'eq)
@@ -203,6 +203,7 @@ Return a function that removes the subscription."
       (when-let* ((work (gethash name (openui-runtime-work runtime))))
         (let ((diagnostic (openui--work-error work)) (data (openui--work-data work))
               (status (openui--work-status work)))
+          (setq errors (nconc errors (copy-sequence (openui--work-argument-errors work))))
           (when diagnostic (setq errors (nconc errors (list diagnostic))))
           (puthash name
                    (if (eq (openui--work-kind work) 'query)
@@ -250,8 +251,9 @@ Return a function that removes the subscription."
 
 (defun openui--cancel-work (work)
   "Invalidate and cancel outstanding work and refresh for WORK."
-  (let ((cancel (openui--work-cancel work)) (refresh (openui--work-refresh work)))
-    (setf (openui--work-request work) nil (openui--work-cancel work) nil
+  (let ((done (openui--work-done work))
+        (cancel (openui--work-cancel work)) (refresh (openui--work-refresh work)))
+    (setf (openui--work-done work) nil (openui--work-request work) nil (openui--work-cancel work) nil
           (openui--work-refresh work) nil (openui--work-needs-refresh work) nil)
     (when-let* ((query (openui--work-query work)))
       (setf (openui--work-query work) nil
@@ -261,7 +263,8 @@ Return a function that removes the subscription."
           (setf (openui--query-request query) nil (openui--query-cancel query) nil)
           (openui--cancel cancel))))
     (openui--cancel cancel)
-    (openui--cancel refresh)))
+    (openui--cancel refresh)
+    (when done (funcall done nil))))
 
 (defun openui--sync-work (runtime)
   "Reconcile in-flight tool records in RUNTIME with the current program."
@@ -299,6 +302,17 @@ Return a function that removes the subscription."
                    defaults))))
     (dolist (name (openui-program-state-names program))
       (unless (gethash name defaults) (puthash name :null defaults)))
+    ;; Undo speculative writes before applying the next snapshot.  A fence
+    ;; can replace the entire prefix, including previously complete lines.
+    (let ((state (openui-runtime-state runtime))
+          (saved (openui-runtime-provisional runtime)))
+      (maphash (lambda (name old)
+                 (unless (gethash name (openui-runtime-state-overrides runtime))
+                   (if old (puthash name old state) (remhash name state))))
+               saved)
+      (clrhash saved)
+      (unless (openui-program-final program)
+        (maphash (lambda (name _) (puthash name (gethash name state) saved)) defaults)))
     (setf (openui-runtime-defaults runtime) defaults)
     (maphash
      (lambda (name value)
@@ -350,21 +364,38 @@ Return a function that removes the subscription."
               (when-let* ((users (gethash name dependents)))
                 (maphash (lambda (user _) (push user pending)) users)))))))))
 
-(defun openui-runtime-load (runtime source)
+(defun openui-runtime-load (runtime source &optional patch)
   "Mount SOURCE in RUNTIME and return the new frame.
-SOURCE may be program text or an OpenUI program from a streaming parser."
+SOURCE may be program text or an OpenUI program from a streaming parser.
+For a merged PATCH, preserve continuations on unchanged mutations."
   (let ((program (if (stringp source) (openui-parse source (openui-runtime-library runtime)) source)))
     (when (openui-runtime-closed runtime) (error "OpenUI runtime is closed"))
     (when (and (openui-program-final (openui-runtime-program runtime)) (not (openui-program-final program)))
-      (setf (openui-runtime-render-error runtime) nil)
       (openui--publish-errors runtime nil))
-    (cl-incf (openui-runtime-epoch runtime))
+    (setf (openui-runtime-render-error runtime) nil)
+    (unless patch (cl-incf (openui-runtime-epoch runtime)))
     (openui--sync-reference-cache runtime program)
     (setf (openui-runtime-source runtime) (and (stringp source) source)
           (openui-runtime-program runtime) program (openui-runtime-interaction-errors runtime) nil)
     (openui--sync-work runtime)
     (openui--load-defaults runtime)
     (openui--runtime-update runtime)))
+
+(defun openui--edit-status (runtime final)
+  "Publish a copy of the current program in RUNTIME with completion flag FINAL."
+  (let ((program (copy-openui-program (openui-runtime-program runtime))))
+    (setf (openui-program-final program) final
+          (openui-runtime-program runtime) program)
+    (openui--runtime-update runtime)))
+
+(defun openui-runtime-begin-edit (runtime)
+  "Suspend actions and query refreshes in RUNTIME until patch or cancellation."
+  (openui--edit-status runtime nil)
+  (openui--publish-errors runtime nil))
+
+(defun openui-runtime-cancel-edit (runtime)
+  "Resume RUNTIME without applying a patch."
+  (openui--edit-status runtime t))
 
 (defun openui-runtime-apply-patch (runtime patch)
   "Apply completed PATCH text to the current program of RUNTIME."
@@ -373,7 +404,7 @@ SOURCE may be program text or an OpenUI program from a streaming parser."
                      (mapconcat (lambda (name)
                                   (openui-statement-source (gethash name (openui-program-statements program))))
                                 (openui-program-order program) "\n"))))
-    (openui-runtime-load runtime (openui-merge source patch (openui-runtime-library runtime)))))
+    (openui-runtime-load runtime (openui-merge source patch (openui-runtime-library runtime)) t)))
 
 (defun openui-runtime-start (runtime)
   "Enable tool execution in RUNTIME and refresh the current frame."
@@ -427,6 +458,7 @@ SOURCE may be program text or an OpenUI program from a streaming parser."
          (context (make-openui--context :statement name :active (list name)))
          (tool (openui--value evaluator (nth 0 args) context))
          (params (openui--value evaluator (nth 1 args) context)))
+    (setf (openui--work-argument-errors work) (reverse (openui--evaluator-errors evaluator)))
     (list (openui--string tool) (if (hash-table-p params) params (openui-object)))))
 
 (defun openui--query-key (runtime name args)
@@ -461,7 +493,9 @@ SOURCE may be program text or an OpenUI program from a streaming parser."
                        (when (and (not (openui-runtime-closed runtime))
                                   (eq work (gethash name (openui-runtime-work runtime))))
                          (setf (openui--work-refresh work) nil)
-                         (openui--run-tool runtime name nil))))))))
+                         (if (openui-program-final (openui-runtime-program runtime))
+                             (openui--run-tool runtime name nil)
+                           (setf (openui--work-needs-refresh work) t)))))))))
 
 (defun openui--tool-error (runtime work name tool code message)
   "Return a diagnostic with CODE and MESSAGE for TOOL in RUNTIME.
@@ -493,12 +527,13 @@ Use the kind of WORK and its statement NAME for the diagnostic location."
   "Request mutation WORK at NAME with ARGS in RUNTIME, and optionally call DONE."
   (openui--cancel-work work)
   (let ((token (list 'request)))
-    (setf (openui--work-request work) token (openui--work-status work) 'loading
+    (setf (openui--work-done work) done (openui--work-request work) token (openui--work-status work) 'loading
           (openui--work-error work) nil (openui--work-data work) nil)
     (cl-labels ((complete (value message &optional code)
                   (when (and (eq token (openui--work-request work))
                              (not (openui-runtime-closed runtime)))
-                    (setf (openui--work-request work) nil (openui--work-cancel work) nil
+                    (setf (openui--work-done work) nil
+                          (openui--work-request work) nil (openui--work-cancel work) nil
                           (openui--work-status work) (if message 'error 'success)
                           (openui--work-error work)
                           (when message (openui--tool-error runtime work name (car args)
@@ -547,6 +582,8 @@ With REFRESH, start another request once the shared request has settled."
       (let ((token (list 'request)))
         (setf (openui--query-request query) token)
         (dolist (member (openui--query-members query))
+          ;; One request covers every poll that came due during an edit.
+          (setf (openui--work-needs-refresh (car member)) nil)
           (openui--sync-query-result runtime (cdr member) (car member) query (car args)))
         (cl-labels ((complete (value message &optional code)
                       (when (and (eq token (openui--query-request query))
@@ -556,7 +593,8 @@ With REFRESH, start another request once the shared request has settled."
                         (let (refresh-member)
                           (dolist (member (openui--query-members query))
                             (let ((peer (car member)) (peer-name (cdr member)))
-                              (when (openui--work-needs-refresh peer)
+                              (when (and (openui--work-needs-refresh peer)
+                                         (openui-program-final (openui-runtime-program runtime)))
                                 (setq refresh-member member)
                                 (setf (openui--work-needs-refresh peer) nil))
                               (openui--sync-query-result runtime peer-name peer query (car args))))
@@ -579,9 +617,13 @@ With REFRESH, start another request once the shared request has settled."
         (if (openui--query-ready-p runtime name)
             (let* ((args (openui--tool-args runtime name work))
                    (key (openui--query-key runtime name args)))
-              (unless (openui-json-equal key (openui--work-fingerprint work))
+              (cond
+               ((not (openui-json-equal key (openui--work-fingerprint work)))
                 (setf (openui--work-fingerprint work) key)
-                (openui--request-query runtime name work args)))
+                (openui--request-query runtime name work args))
+               ((and (openui--work-needs-refresh work)
+                     (not (eq (openui--work-status work) 'loading)))
+                (openui--request-query runtime name work args t))))
           (when (openui--work-query work)
             (openui--cancel-work work)
             (setf (openui--work-status work) 'idle (openui--work-fingerprint work) nil)))))))
@@ -596,7 +638,8 @@ Coalesce reentrant calls."
       (unwind-protect
           (while (and (openui-runtime-dirty runtime) (not (openui-runtime-closed runtime)))
             (setf (openui-runtime-dirty runtime) nil)
-            (openui--reconcile-queries runtime)
+            (when (openui-program-final (openui-runtime-program runtime))
+              (openui--reconcile-queries runtime))
             (unless (openui-runtime-dirty runtime) (openui--runtime-frame runtime)))
         (setf (openui-runtime-updating runtime) nil))))
   (openui-runtime-frame runtime))
@@ -605,7 +648,9 @@ Coalesce reentrant calls."
   "Run the tool statement NAME in RUNTIME, invoking DONE with its outcome."
   (let ((work (gethash name (openui-runtime-work runtime))))
     (cond
-     ((or (not work) (openui-runtime-closed runtime)) (when done (funcall done nil)))
+     ((or (not work) (openui-runtime-closed runtime)
+          (not (openui-program-final (openui-runtime-program runtime))))
+      (when done (funcall done nil)))
      ((eq (openui--work-kind work) 'query)
       (when (openui--query-ready-p runtime name)
         (let ((args (openui--tool-args runtime name work)))
@@ -803,28 +848,26 @@ Return a pair of the matching element and its enclosing form."
   (let ((handler (openui-runtime-on-event runtime))
         (listeners (openui-runtime-event-listeners runtime)))
     (when (or handler listeners)
-    (let* ((saved (gethash (or form :null) (openui-runtime-forms runtime)))
-           (fields (if saved (copy-hash-table saved) (openui-object)))
-           (event (openui-object "type" type "humanFriendlyMessage" message "params" params)))
-      (dolist (field (openui-runtime-fields runtime form))
-        (let* ((binding (openui-binding-p (openui-field-value field)))
-               (value (openui-runtime-read-field runtime field form)))
-          (when (and value (or form (not binding)))
+      (let* ((saved (gethash (or form :null) (openui-runtime-forms runtime)))
+             (fields (if saved (copy-hash-table saved) (openui-object)))
+             (event (openui-object "type" type "humanFriendlyMessage" message "params" params)))
+        (dolist (field (openui-runtime-fields runtime form))
+          (when-let* ((value (openui-runtime-read-field runtime field form)))
             (puthash (openui-field-name field)
-                     (openui-object "value" value "componentType" (openui-field-type field)) fields))))
-      (if form
-          (progn (puthash "formName" form event) (puthash "formState" (openui-object form fields) event))
-        (let ((state (copy-hash-table (openui-runtime-state runtime))))
-          (maphash (lambda (key field) (puthash key field state)) fields)
-          (puthash "formState" state event)))
-      (dolist (callback (cons handler (mapcar #'car (reverse listeners))))
-        (when callback
-          (condition-case err
-              (funcall callback event)
-            (error
-             (push (openui--diagnostic "runtime" "runtime-error" (error-message-string err))
-                   (openui-runtime-interaction-errors runtime))
-             (openui--runtime-update runtime)))))))))
+                     (openui-object "value" value "componentType" (openui-field-type field)) fields)))
+        (if form
+            (progn (puthash "formName" form event) (puthash "formState" (openui-object form fields) event))
+          (let ((state (copy-hash-table (openui-runtime-state runtime))))
+            (maphash (lambda (key field) (puthash key field state)) fields)
+            (puthash "formState" state event)))
+        (dolist (callback (cons handler (mapcar #'car (reverse listeners))))
+          (when callback
+            (condition-case err
+                (funcall callback event)
+              (error
+               (push (openui--diagnostic "runtime" "runtime-error" (error-message-string err))
+                     (openui-runtime-interaction-errors runtime))
+               (openui--runtime-update runtime)))))))))
 
 (defun openui--dispatch-object (runtime action form)
   "Dispatch the legacy action object ACTION from FORM using RUNTIME."
@@ -846,7 +889,8 @@ A pending mutation pauses the plan.  A query refresh and a host event do not."
         ((finish (success) (when done (funcall done success)) success)
          (advance (success)
            (catch 'openui-suspended
-             (unless success (throw 'openui-suspended (finish nil)))
+             (unless (and success (openui-program-final (openui-runtime-program runtime)))
+               (throw 'openui-suspended (finish nil)))
              (while (and steps (= epoch (openui-runtime-epoch runtime)))
                (let* ((step (pop steps)) (name (openui-step-name step)) (args (openui-step-args step)))
                  (pcase name
@@ -882,7 +926,6 @@ A pending mutation pauses the plan.  A query refresh and a host event do not."
 (defun openui--button-validates-p (runtime element action)
   "Return non-nil if ELEMENT should validate before dispatching ACTION in RUNTIME."
   (and (eq (openui--element-interaction element) 'submit)
-       (equal (gethash "variant" (openui-element-props element) "primary") "primary")
        (or (not (openui-action-p action))
            (seq-some
             (lambda (step)

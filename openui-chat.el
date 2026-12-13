@@ -182,6 +182,8 @@ See `openui-prompt-generate' for the descriptor shape.")
                 (setf (openui-runtime-source runtime) source)))
           (setq diagnostics (openui-chat--apply-patch turn program failure)))
       (error (setq failure (error-message-string err))))
+    (when (and failure (openui-chat--turn-target turn))
+      (openui-runtime-cancel-edit (openui-chat--turn-runtime (openui-chat--turn-target turn))))
     (setq openui-chat--active nil)
     (setf (openui-chat--turn-diagnostics turn) diagnostics
           (openui-chat--turn-error turn) failure
@@ -211,8 +213,9 @@ See `openui-prompt-generate' for the descriptor shape.")
     (force-mode-line-update)
     (condition-case err
         (progn
-          (when-let* ((runtime (openui-chat--turn-runtime turn)))
-            (openui-runtime-load runtime (openui-parser-push parser "")))
+          (if-let* ((runtime (openui-chat--turn-runtime turn)))
+              (openui-runtime-load runtime (openui-parser-push parser ""))
+            (openui-runtime-begin-edit (openui-chat--turn-runtime (openui-chat--turn-target turn))))
           (let ((request
                  (funcall openui-chat--stream-function (openui-chat--messages turn)
                           (apply-partially #'openui-chat--deliver buffer turn #'openui-chat--chunk)

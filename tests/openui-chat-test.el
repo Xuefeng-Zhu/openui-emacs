@@ -120,6 +120,46 @@
           (should-not openui-chat--active))
       (kill-buffer buffer))))
 
+(ert-deftest openui-chat-patches-pause-tools-until-completion ()
+  (dolist (outcome '(success failure cancel))
+    (let* (request tick calls
+           (tools (openui-object "read" (lambda (_) (push 'read calls) "cached")
+                                 "write" (lambda (_) (push 'write calls) t)))
+           (buffer (openui-chat-create :edit-mode t :tools tools)))
+      (unwind-protect
+          (with-current-buffer buffer
+            (setq openui-chat--stream-function
+                  (lambda (_history chunk done)
+                    (setq request (openui-llm--new-completion chunk done))))
+            (openui-chat--ask "Build" "Build")
+            (let ((runtime (openui-chat--turn-runtime openui-chat--active)))
+              (setf (openui-runtime-schedule runtime)
+                    (lambda (_seconds callback) (setq tick callback) #'ignore))
+              (openui-chat-test--delta
+               request (concat "root = Stack([title,save,refresh])\ntitle = TextContent(\"Before\")\n"
+                               "save = Button(\"Save\", @Run(m))\nrefresh = Button(\"Refresh\", @Run(q))\n"
+                               "q = Query(\"read\", {filter:filter}, {}, 1)\nfilter = \"all\"\n"
+                               "m = Mutation(\"write\", {})"))
+              (funcall (openui-llm--request-decoder request) "data: [DONE]\n\n")
+              (should (equal calls '(read)))
+              (openui-chat--ask "Rename" "Rename")
+              (openui-chat-test--delta request "title = TextContent(\"After")
+              (should (string-search "Before" (buffer-string)))
+              (funcall tick)
+              (should-not (openui-runtime-click runtime "save"))
+              (should-not (openui-runtime-click runtime "refresh"))
+              (should (equal calls '(read)))
+              (pcase outcome
+                ('success (openui-chat-test--delta request "\")")
+                          (funcall (openui-llm--request-decoder request) "data: [DONE]\n\n"))
+                ('failure (openui-chat--finish openui-chat--active "Disconnected"))
+                ('cancel (openui-chat-cancel)))
+              (should (string-search (if (eq outcome 'success) "After" "Before") (buffer-string)))
+              (should (equal calls '(read read)))
+              (should (openui-runtime-click runtime "save"))
+              (should (equal calls '(write read read)))))
+        (kill-buffer buffer)))))
+
 (ert-deftest openui-chat-patches-keep-native-widgets-and-form-state ()
   (let ((buffer (openui-chat-create :edit-mode t))
         request messages)

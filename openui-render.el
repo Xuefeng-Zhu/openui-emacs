@@ -431,8 +431,12 @@ Signal an error if NAME is already registered in LIBRARY."
   "Present FRAME, retaining the preceding presentation on renderer failure."
   (let ((old-modal (and openui-view--plan (openui-view--plan-modal openui-view--plan)))
         plan modal focus)
-    (openui-runtime-render-view openui-view--runtime
-                              (lambda (_frame) (setq plan (openui-render--stage frame))))
+    ;; An unfinished operand can temporarily invalidate the whole root.
+    (unless (and openui-view--streaming (not (openui-frame-root frame))
+                 (openui-program-incomplete (openui-frame-program frame))
+                 (not (openui-program-final (openui-frame-program frame))))
+      (openui-runtime-render-view openui-view--runtime
+                                  (lambda (_frame) (setq plan (openui-render--stage frame)))))
     (when plan
       (setq modal (openui-view--plan-modal plan))
       (cond ((and modal (not old-modal))

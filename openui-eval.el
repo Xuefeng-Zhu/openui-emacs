@@ -331,11 +331,11 @@ SAME-EMPTY-ARRAY identifies a shared reference to an empty vector."
 (defun openui--resolve-reference (evaluator name context)
   "Evaluate the statement or local NAME in EVALUATOR and CONTEXT."
   (let ((statements (openui-program-statements (openui--evaluator-program evaluator)))
-        (active (openui--context-active context)) value)
+        (active (openui--context-active context)) (locals (openui--context-locals context)) value)
     (while name
-      (let* ((local (assoc name (openui--context-locals context)))
+      (let* ((local (assoc name locals))
              (stmt (gethash name statements)) (current name))
-        (setq name nil)
+        (setq name nil locals nil)
         (cond
          (local (setq value (cdr local)))
          ((openui--state-name-p current)
@@ -352,7 +352,10 @@ SAME-EMPTY-ARRAY identifies a shared reference to an empty vector."
             (if (eq (car expr) 'ref)
                 (setq name (nth 1 expr))
               (let ((child (copy-openui--context context)))
-                (setf (openui--context-statement child) current (openui--context-active child) active)
+                ;; A named statement has its own lexical scope.
+                (setf (openui--context-locals child) nil
+                      (openui--context-statement child) current
+                      (openui--context-active child) active)
                 (setq value (openui--value evaluator expr child)))))))))
     value))
 

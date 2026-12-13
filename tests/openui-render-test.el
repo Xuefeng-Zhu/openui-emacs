@@ -176,7 +176,10 @@
           (should (button-at (openui-render-test--search "[Send]")))
           (openui-render-test--press "[Send]")
           (should (openui-json-equal (gethash "formState" event)
-                                     (openui-object "$name" "Ada" "$other" "Typed"))))
+                                     (openui-object
+                                      "$name" "Ada" "$other" "Typed"
+                                      "name" (openui-object "value" "Ada" "componentType" "input")
+                                      "other" (openui-object "value" "Typed" "componentType" "input")))))
       (kill-buffer buffer)
       (openui-runtime-close runtime))))
 
@@ -206,7 +209,9 @@
                   (openui-render-test--press "[Send]")
                   (should (= (length events) 1))
                   (should (openui-json-equal (gethash "formState" (car events))
-                                             (openui-object "$name" displayed)))
+                                             (openui-object
+                                              "$name" displayed
+                                              "name" (openui-object "value" displayed "componentType" "input"))))
                   (should (equal displayed expected))))
             (kill-buffer buffer)
             (openui-runtime-close runtime)))))
@@ -587,14 +592,15 @@ tbl = Table([Col(\"Title\", tickets.rows.title), Col(\"Priority\", tickets.rows.
     (should (button-at (openui-render-test--search "Details")))
     (openui-render-test--search "4")))
 
-(ert-deftest openui-view-validates-primary-submissions-but-allows-cancel-and-reset ()
+(ert-deftest openui-view-validates-submissions-but-allows-cancel-and-reset ()
   (openui-render-test--view
       (concat "$didCancel = false\n$field = \"\"\n"
-              "root = Form(\"contact\", Buttons([cancel, reset, set, submit]), "
+              "root = Form(\"contact\", Buttons([cancel, reset, set, submit, send]), "
               "[FormControl(\"Name\", Input(\"name\", null, \"text\", {required:true}, $field))])\n"
               "cancel = Button(\"Cancel\", @Set($didCancel,true), \"secondary\")\n"
               "reset = Button(\"Reset\", @Reset($didCancel), \"secondary\")\n"
               "set = Button(\"Set\", @Set($didCancel,true), \"primary\")\n"
+              "send = Button(\"Send\", @ToAssistant(\"send\"), \"secondary\")\n"
               "submit = Button(\"Submit\", @ToAssistant(\"sent\"), \"primary\")")
     (let (events)
       (add-hook 'openui-to-assistant-functions (lambda (event) (push event events)) nil t)
@@ -605,22 +611,29 @@ tbl = Table([Col(\"Title\", tickets.rows.title), Col(\"Priority\", tickets.rows.
       (openui-render-test--press "[Set]")
       (should (eq (gethash "$didCancel" (openui-runtime-state runtime)) t))
       (should-not (string-match-p "This field is required" (buffer-string)))
+      (openui-render-test--press "[Send]")
+      (openui-render-test--search "This field is required")
+      (should-not events)
       (openui-render-test--press "[Submit]")
       (openui-render-test--search "This field is required")
       (should-not events))))
 
+(defun openui-render-test--extend-library (group name rule order)
+  "Load the bundled spec with RULE for NAME in GROUP, using parameter ORDER."
+  (let ((spec (openui-read-json (expand-file-name "spec/library.json" openui--package-directory))))
+    (puthash group (openui-object name rule) (gethash "schema" spec))
+    (openui-library-from-spec spec (openui-object name order))))
+
 (defun openui-render-test--order-library ()
   "Create a private library with the documented CopyToClipboard action."
-  (let* ((library (openui-library-load (expand-file-name "spec/library.json" openui--package-directory)))
-         (schema (openui-object
+  (let ((schema (openui-object
                   "type" "object" "required" ["text"]
                   "properties" (openui-object "text" (openui-object "type" "string")
                                               "format" (openui-object "type" "string"
                                                                       "enum" ["plain" "markdown"]
                                                                       "default" "plain")))))
-    (puthash "CopyToClipboard" (openui--signature schema nil nil '("text" "format"))
-             (openui-library-actions library))
-    library))
+    (openui-render-test--extend-library
+     "actions" "CopyToClipboard" (openui-object "params" schema) ["text" "format"])))
 
 (ert-deftest openui-view-excess-args-keep-valid-actions-and-components ()
   (let* (events
@@ -1381,6 +1394,15 @@ chart = PieChart([\"Open\", \"Closed\"], [@Count(@Filter(tickets.rows, \"status\
         (should (equal (gethash "name" context) "Ada"))
         (should (equal (gethash "value" (gethash "name" fields)) "Ada"))))))
 
+(ert-deftest openui-view-incomplete-operand-keeps-visible-siblings ()
+  (let ((parser (openui-parser-create)))
+    (openui-render-test--docs-view (openui-runtime-create)
+      (dolist (chunk '("root = Stack([TextContent(\"OK\"),TextContent(\"new\"" " +" " " "\"text\")])"))
+        (openui-runtime-load runtime (openui-parser-push parser chunk))
+        (openui-render-test--search "OK"))
+      (openui-runtime-load runtime (openui-parser-finish parser))
+      (openui-render-test--search "newtext"))))
+
 (ert-deftest openui-view-docs-signup-streams-and-submits ()
   (let* (events
          (runtime (openui-runtime-create nil :on-event (lambda (event) (push event events))))
@@ -1505,18 +1527,18 @@ chart = PieChart([\"Open\", \"Closed\"], [@Count(@Filter(tickets.rows, \"status\
       (should (equal (gethash "humanFriendlyMessage" (car events)) "I approved order ORD-1042")))))
 
 (ert-deftest openui-view-docs-sales-renders-percent-and-sort-controls ()
-  (let* ((library (openui-library-load (expand-file-name "spec/library.json" openui--package-directory)))
-         (number (openui-object "type" "number"))
+  (let* ((number (openui-object "type" "number"))
          (schema (openui-object
                   "type" "object" "required" ["part"]
                   "properties" (openui-object "part" number "total" (openui-object
                                                                     "type" "number" "default" 100))))
+         (library (openui-render-test--extend-library
+                   "functions" "Percent" (openui-object "params" schema "returns" (openui-object "type" "string"))
+                   ["part" "total"]))
          (functions (openui-object
                      "Percent" (lambda (args)
                                  (format "%.1f%%" (* 100 (/ (float (gethash "part" args))
                                                             (gethash "total" args))))))))
-    (puthash "Percent" (openui--signature schema nil (openui-object "type" "string") '("part" "total"))
-             (openui-library-functions library))
     (openui-render-test--docs-view (openui-runtime-create library :functions functions)
       (openui-runtime-load runtime openui-render-test--docs-sales)
       (should-not openui-view--diagnostics)
