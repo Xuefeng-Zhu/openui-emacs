@@ -532,6 +532,41 @@
           (should (= (length requests) 4)))
       (openui-runtime-close runtime))))
 
+(ert-deftest openui-dependent-query-waits-for-its-parent-in-any-order ()
+  (dolist (async '(nil t))
+    (dolist (order '(child-first parent-first))
+      (ert-info ((format "%s %s" (if async "async" "sync") order))
+        (let* (child-calls pending
+               (child "child = Query(\"child\", {id: parent.id, f: $f}, {label: \"waiting\"})\n")
+               (parent "parent = Query(\"parent\", {f: $f}, {id: \"none\"})\n")
+               (provider
+                (lambda (tool args resolve _reject)
+                  (let ((value (if (equal tool "parent")
+                                   (openui-object "id" (if (equal (gethash "f" args) 1) "A" "B"))
+                                 (push (format "%s/%s" (gethash "id" args) (gethash "f" args))
+                                       child-calls)
+                                 (openui-object "label" "done"))))
+                    (if async
+                        (push (lambda () (funcall resolve value)) pending)
+                      (funcall resolve value))
+                    nil)))
+               (runtime (openui-runtime-create (openui-conformance-library) :provider provider))
+               (settle (lambda ()
+                         (while pending
+                           (let ((due (nreverse pending)))
+                             (setq pending nil)
+                             (mapc #'funcall due))))))
+          (unwind-protect
+              (progn
+                (openui-runtime-load
+                 runtime (concat "$f = 1\nroot = Text(child.label)\n"
+                                 (if (eq order 'child-first) (concat child parent) (concat parent child))))
+                (funcall settle)
+                (openui-runtime-set runtime "$f" 2)
+                (funcall settle)
+                (should (equal (nreverse child-calls) '("A/1" "B/2"))))
+            (openui-runtime-close runtime)))))))
+
 (ert-deftest openui-mutation-awaits-result-and-rejects-concurrent-run ()
   (let* (resolve reject events results
          (runtime (openui-runtime-create

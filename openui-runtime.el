@@ -609,9 +609,22 @@ With REFRESH, start another request once the shared request has settled."
       (openui--sync-query-result runtime name work query (car args))))
     (openui--runtime-update runtime)))
 
+(defun openui--query-order (program)
+  "Return the statement names of PROGRAM with every query after its dependencies."
+  (let ((deps (openui-program-query-deps program)) (seen (make-hash-table :test #'equal)) order)
+    (cl-labels ((visit (name)
+                  (unless (gethash name seen)
+                    (puthash name t seen)
+                    (mapc #'visit (gethash name deps))
+                    (push name order))))
+      (mapc #'visit (openui-program-order program)))
+    (nreverse order)))
+
 (defun openui--reconcile-queries (runtime)
-  "Start newly ready queries and refresh invalidated inputs in RUNTIME."
-  (dolist (name (openui-program-order (openui-runtime-program runtime)))
+  "Start newly ready queries and refresh invalidated inputs in RUNTIME.
+Visit parents before dependents so that a dependent query never runs
+with a parent result that is about to be refetched."
+  (dolist (name (openui--query-order (openui-runtime-program runtime)))
     (when-let* ((work (gethash name (openui-runtime-work runtime))))
       (when (eq (openui--work-kind work) 'query)
         (if (openui--query-ready-p runtime name)
