@@ -610,6 +610,15 @@
   (let ((frame (openui-runtime-load (openui-runtime-create) "root = TextContent(\"Kept   \")  \n")))
     (should (equal (openui-test--prop (openui-frame-root frame) "text") "Kept   "))))
 
+(ert-deftest openui-required-checkbox-group-needs-one-checked-option ()
+  (let ((rules (openui-object "required" t)))
+    (should (equal (openui-validate-field (openui-object "r" :false "b" :false) rules)
+                   "At least one option is required"))
+    (should-not (openui-validate-field (openui-object "r" :false "b" t) rules))
+    (should-not (openui-validate-field (openui-object "r" "x") rules))
+    (should (equal (openui-validate-field (openui-object) rules) "This field is required"))
+    (should-not (openui-validate-field (openui-object "r" :false "b" :false) (openui-object)))))
+
 (ert-deftest openui-mutation-awaits-result-and-rejects-concurrent-run ()
   (let* (resolve reject events results
          (runtime (openui-runtime-create

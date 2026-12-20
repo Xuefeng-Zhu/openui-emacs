@@ -754,6 +754,12 @@ Coalesce reentrant calls."
                (if empty
                    (and (equal key "required") "This field is required")
                  (pcase key
+                   ("required"
+                    ;; A checkbox group with every option unchecked is empty.
+                    (when (and (hash-table-p value)
+                               (cl-loop for item being the hash-values of value
+                                        always (eq item :false)))
+                      "At least one option is required"))
                    ("email" (unless (and (stringp value)
                                          (string-match-p
                                           (concat "\\`[^@" openui--js-space "]+@[^@" openui--js-space
