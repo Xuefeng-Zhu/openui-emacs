@@ -281,7 +281,14 @@ Return a function that removes the subscription."
                             (eq kind (openui--work-kind work))
                             (openui-json-equal expr (openui--work-expr work)))
                        work
-                     (make-openui--work :kind kind :expr expr :status 'idle))
+                     ;; An edited query on the same tool keeps showing its last
+                     ;; result until the new request settles.
+                     (make-openui--work
+                      :kind kind :expr expr :status 'idle
+                      :data (and work (eq kind 'query) (eq (openui--work-kind work) 'query)
+                                 (openui-json-equal (nth 0 (nth 3 expr))
+                                                    (nth 0 (nth 3 (openui--work-expr work))))
+                                 (openui--work-data work))))
                    new))))
     (setf (openui-runtime-work runtime) new)
     (maphash (lambda (name work)

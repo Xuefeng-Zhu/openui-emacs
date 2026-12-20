@@ -567,6 +567,38 @@
                 (should (equal (nreverse child-calls) '("A/1" "B/2"))))
             (openui-runtime-close runtime)))))))
 
+(ert-deftest openui-query-keeps-last-result-when-an-edit-changes-arguments ()
+  (let* (requests
+         (runtime (openui-runtime-create
+                   (openui-conformance-library)
+                   :provider (lambda (_tool args resolve _reject)
+                               (push (cons (gethash "id" args) resolve) requests)
+                               nil)))
+         (source "root = Text(item.label)\nitem = Query(\"lookup\", {id:%d}, {label:\"Default\"})")
+         (text (lambda () (openui-test--prop (openui-test--root runtime) "text")))
+         (item (lambda () (gethash "item" (openui-frame-tools (openui-runtime-frame runtime))))))
+    (unwind-protect
+        (progn
+          (openui-runtime-load runtime (format source 1))
+          (should (equal (funcall text) "Default"))
+          (funcall (cdar requests) (openui-object "label" "One"))
+          (should (equal (funcall text) "One"))
+          (let ((first (cdar requests)))
+            (openui-runtime-load runtime (format source 2))
+            (should (equal (caar requests) 2))
+            (should (equal (funcall text) "One"))
+            (should (eq (gethash "__openui_refetching" (funcall item)) t))
+            (should (eq (gethash "__openui_loading" (funcall item)) :false))
+            (funcall first (openui-object "label" "Stale"))
+            (should (equal (funcall text) "One"))
+            (funcall (cdar requests) (openui-object "label" "Two"))
+            (should (equal (funcall text) "Two"))
+            (should (eq (gethash "__openui_refetching" (funcall item)) :false))
+            (openui-runtime-load
+             runtime "root = Text(item.label)\nitem = Query(\"other\", {id:2}, {label:\"Default\"})")
+            (should (equal (funcall text) "Default"))))
+      (openui-runtime-close runtime))))
+
 (ert-deftest openui-mutation-awaits-result-and-rejects-concurrent-run ()
   (let* (resolve reject events results
          (runtime (openui-runtime-create
