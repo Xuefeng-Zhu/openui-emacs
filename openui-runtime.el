@@ -706,7 +706,7 @@ Coalesce reentrant calls."
   (openui--runtime-update runtime))
 
 (defun openui--revalidate-errors (runtime)
-  "Re-run the rules of every field in RUNTIME that currently shows an error."
+  "Re-run the rules of the fields in RUNTIME that have a visible error."
   (maphash
    (lambda (scope errors)
      (when (< 0 (hash-table-count errors))
