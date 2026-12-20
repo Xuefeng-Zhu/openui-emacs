@@ -618,6 +618,37 @@ tbl = Table([Col(\"Title\", tickets.rows.title), Col(\"Priority\", tickets.rows.
       (openui-render-test--search "This field is required")
       (should-not events))))
 
+(ert-deftest openui-view-state-changes-clear-fixed-validation-errors ()
+  (openui-render-test--view
+      (concat "$field = \"\"\n"
+              "root = Form(\"contact\", Buttons([fill, clear, submit]), "
+              "[FormControl(\"Name\", Input(\"name\", null, \"text\", {required:true, minLength:3}, $field))])\n"
+              "fill = Button(\"Fill\", @Set($field, \"Ada\"), \"secondary\")\n"
+              "clear = Button(\"Clear\", @Reset($field), \"secondary\")\n"
+              "submit = Button(\"Submit\", @ToAssistant(\"sent\"), \"primary\")")
+    (openui-render-test--press "[Submit]")
+    (openui-render-test--search "This field is required")
+    (openui-render-test--press "[Fill]")
+    (should-not (string-match-p "This field is required" (buffer-string)))
+    (openui-render-test--press "[Clear]")
+    (should-not (string-match-p "This field is required" (buffer-string)))
+    (openui-render-test--press "[Submit]")
+    (openui-render-test--search "This field is required")
+    (openui-runtime-set runtime "$field" "Al")
+    (should-not (string-match-p "This field is required" (buffer-string)))
+    (openui-render-test--search "at least 3")
+    (openui-runtime-set runtime "$field" "Alan")
+    (should-not (string-match-p "at least 3" (buffer-string))))
+  (let ((source (concat "$field = \"\"\nroot = Form(\"contact\", Buttons([submit]), "
+                        "[FormControl(\"Name\", Input(\"name\", null, \"text\", %s, $field))])\n"
+                        "submit = Button(\"Submit\", @ToAssistant(\"sent\"), \"primary\")")))
+    (openui-render-test--view (format source "{required:true}")
+      (openui-render-test--press "[Submit]")
+      (openui-render-test--search "This field is required")
+      (openui-runtime-load runtime (format source "{}"))
+      (openui-render-test--press "[Submit]")
+      (should-not (string-match-p "This field is required" (buffer-string))))))
+
 (defun openui-render-test--extend-library (group name rule order)
   "Load the bundled spec with RULE for NAME in GROUP, using parameter ORDER."
   (let ((spec (openui-read-json (expand-file-name "spec/library.json" openui--package-directory))))

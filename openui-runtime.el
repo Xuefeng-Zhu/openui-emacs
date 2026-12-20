@@ -694,6 +694,7 @@ Coalesce reentrant calls."
     (error "OpenUI state keys must be $identifiers"))
   (puthash name (or value :null) (openui-runtime-state runtime))
   (puthash name t (openui-runtime-state-overrides runtime))
+  (openui--revalidate-errors runtime)
   (openui--runtime-update runtime))
 
 (defun openui-runtime-reset (runtime &rest names)
@@ -701,7 +702,23 @@ Coalesce reentrant calls."
   (dolist (name names)
     (puthash name (gethash name (openui-runtime-defaults runtime) :null) (openui-runtime-state runtime))
     (remhash name (openui-runtime-state-overrides runtime)))
+  (openui--revalidate-errors runtime)
   (openui--runtime-update runtime))
+
+(defun openui--revalidate-errors (runtime)
+  "Re-run the rules of every field in RUNTIME that currently shows an error."
+  (maphash
+   (lambda (scope errors)
+     (when (< 0 (hash-table-count errors))
+       (let ((form (unless (eq scope :null) scope)))
+         (dolist (field (openui-runtime-fields runtime form))
+           (let ((key (openui-field-name field)))
+             (when (gethash key errors)
+               (if-let* ((message (openui-validate-field (openui-runtime-read-field runtime field form)
+                                                         (openui-field-rules field))))
+                   (puthash key message errors)
+                 (remhash key errors))))))))
+   (openui-runtime-field-errors runtime)))
 
 (defun openui-runtime-read (runtime value)
   "Resolve binding VALUE using RUNTIME or return a plain value as is."
@@ -860,7 +877,11 @@ Return a pair of the matching element and its enclosing form."
       (when-let* ((message (openui-validate-field (openui-runtime-read-field runtime field form)
                                                  (openui-field-rules field))))
         (puthash (openui-field-name field) message errors)))
-    (puthash (or form :null) errors (openui-runtime-field-errors runtime))
+    (let ((old (gethash (or form :null) (openui-runtime-field-errors runtime))))
+      (puthash (or form :null) errors (openui-runtime-field-errors runtime))
+      ;; Redraw when a passing submit clears messages that were on screen.
+      (when (and old (< 0 (hash-table-count old)) (zerop (hash-table-count errors)))
+        (openui--runtime-update runtime)))
     (zerop (hash-table-count errors))))
 
 (defun openui--emit (runtime type message params form)
