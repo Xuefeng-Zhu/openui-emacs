@@ -928,6 +928,25 @@ tbl = Table([Col(\"Title\", tickets.rows.title), Col(\"Priority\", tickets.rows.
     (openui-view-edit-field (widget-field-start (openui-render-test--field "number")) "-2.5e1")
     (should (equal (gethash "$number" (openui-runtime-state runtime)) "-2.5e1"))))
 
+(ert-deftest openui-view-number-input-keeps-typed-text-key-by-key ()
+  (dolist (case '(("1.5" "1" "" "1.5") ("-2" "" "-2") ("2e3" "2" "" "2e3")))
+    (ert-info ((car case))
+      (openui-render-test--view
+          (concat "root = Stack([number, TextContent(\"Value: \" + $number)])\n$number = \"\"\n"
+                  "number = Input(\"number\", null, \"number\", null, $number)")
+        (goto-char (widget-field-start (openui-render-test--field "number")))
+        (cl-loop for char across (car case)
+                 for typed from 1
+                 for expected in (cdr case)
+                 do (let ((last-command-event char))
+                      (call-interactively #'self-insert-command)
+                      (run-hooks 'post-command-hook))
+                 do (let ((widget (openui-render-test--field "number")))
+                      (should (equal (openui-render--widget-text widget) (substring (car case) 0 typed)))
+                      (should (= (point) (+ (widget-field-start widget) typed)))
+                      (should (equal (gethash "$number" (openui-runtime-state runtime)) expected))))
+        (openui-render-test--search (concat "Value: " (car case)))))))
+
 (ert-deftest openui-view-editable-table-drafts-reset-and-save ()
   (openui-render-test--view
       (concat "root = EditableTable(\"scores\", [{type:\"number\",key:\"Score\",header:\"\"}, "

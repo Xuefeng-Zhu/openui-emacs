@@ -123,12 +123,26 @@ display width when used in an aligned column."
       (setq value (string-trim value)))
     (when (equal type "number")
       (let ((case-fold-search nil))
-        (unless (string-match-p (rx string-start (? "-")
-                                    (or (+ digit) (seq (* digit) "." (+ digit)))
-                                    (? (in "Ee") (? (in "+-")) (+ digit)) string-end)
-                                value)
+        ;; Keep unfinished text such as "1." or "-" in the field while
+        ;; the bound value stays empty.
+        (if (string-match-p (rx string-start (? "-")
+                                (or (+ digit) (seq (* digit) "." (+ digit)))
+                                (? (in "Ee") (? (in "+-")) (+ digit)) string-end)
+                            value)
+            (remhash (cons 'number-draft id) openui-view--display-state)
+          (unless (string-empty-p value)
+            (puthash (cons 'number-draft id) value openui-view--display-state))
           (setq value ""))))
     (openui-render--write id value)))
+
+(defun openui-render--number-draft (value)
+  "Return unfinished number text for the current Input, or VALUE.
+The draft applies only while the bound VALUE is still empty."
+  (let ((key (cons 'number-draft openui-render--id)))
+    (if (member value '(nil :null ""))
+        (or (gethash key openui-render--display-state) value)
+      (remhash key openui-render--display-state)
+      value)))
 
 (defun openui-render--text-field ()
   "Render an input, text area, or date entry."
@@ -145,10 +159,13 @@ display width when used in an aligned column."
                      (t label))))
     (openui-render--insert (concat (if date help label) " ") 'openui-heading)
     (openui-render--editable 'value
-                             (if (hash-table-p value)
-                                 (mapconcat (lambda (key) (openui-render--text (gethash key value)))
-                                            '("from" "to") " / ")
-                               value)
+                             (cond ((hash-table-p value)
+                                    (mapconcat (lambda (key) (openui-render--text (gethash key value)))
+                                               '("from" "to") " / "))
+                                   ((and (equal type "number")
+                                         (equal (openui-element-type openui-render--element) "Input"))
+                                    (openui-render--number-draft value))
+                                   (t value))
                              (cond (range (list #'openui-render--write-date-range openui-render--id))
                                    ((equal (openui-element-type openui-render--element) "Input")
                                     (list #'openui-render--write-input openui-render--id type))
