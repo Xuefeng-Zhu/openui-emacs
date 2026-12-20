@@ -40,7 +40,7 @@ jobs:
           IMAGE: ${{ matrix.image }}
         run: |
           docker run --rm --network none --user "$(id -u):$(id -g)" \
-            -e HOME=/tmp -v "$GITHUB_WORKSPACE:/work" -w /work/openui-emacs \
+            -e CI -e HOME=/tmp -v "$GITHUB_WORKSPACE:/work" -w /work/openui-emacs \
             "$IMAGE" sh -ec '
               test -d ../openui/spec/fixtures/1.0
               make clean test compile checkdoc smoke lint

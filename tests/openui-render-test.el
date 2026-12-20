@@ -26,12 +26,10 @@
                      (apply #'call-process emacs nil t nil "-Q" "--batch" "-L" "."
                             "--eval" "(setq byte-compile-error-on-warn t)"
                             "-f" "batch-byte-compile" (mapcar #'file-name-nondirectory order))))
-                ;; Ignore installation notices from relocated Emacs builds.
-                (should (equal (list status
-                                     (replace-regexp-in-string
-                                      "^Warning: \\(?:arch-dependent data dir\\|Lisp directory\\) .*\n" ""
-                                      (buffer-string)))
-                               '(0 "")))))
+                ;; Warnings are errors here, so the exit status is enough.
+                ;; Startup notices from relocated Emacs builds do not count.
+                (ert-info ((buffer-string) :prefix "Compiler output: ")
+                  (should (eql status 0)))))
           (delete-directory default-directory t))))))
 
 (defmacro openui-render-test--view (source &rest body)

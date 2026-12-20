@@ -619,6 +619,19 @@
     (should (equal (openui-validate-field (openui-object) rules) "This field is required"))
     (should-not (openui-validate-field (openui-object "r" :false "b" :false) (openui-object)))))
 
+(ert-deftest openui-conformance-integrity-fails-without-upstream-in-ci ()
+  (let* ((root (make-temp-file "openui-fixtures-" t))
+         (openui-conformance-directory (expand-file-name "a/b/c/d/" root))
+         (standard-output #'ignore))
+    (unwind-protect
+        (progn
+          (make-directory openui-conformance-directory t)
+          (let ((process-environment (cons "CI=true" process-environment)))
+            (should-not (openui-conformance-integrity)))
+          (let ((process-environment (cons "CI" process-environment)))
+            (should (openui-conformance-integrity))))
+      (delete-directory root t))))
+
 (ert-deftest openui-mutation-awaits-result-and-rejects-concurrent-run ()
   (let* (resolve reject events results
          (runtime (openui-runtime-create

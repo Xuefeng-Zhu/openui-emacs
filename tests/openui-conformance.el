@@ -117,11 +117,16 @@
                               (gethash "toolCalls" expected []) "Tool calls")))
 
 (defun openui-conformance-integrity ()
-  "Compare fixture paths and bytes with the sibling upstream checkout."
+  "Compare fixture paths and bytes with the sibling upstream checkout.
+When the CI environment variable is set, a missing checkout fails the check."
   (let ((upstream (expand-file-name "../../../../openui/spec/fixtures/1.0"
-                                     openui-conformance-directory)))
+                                     openui-conformance-directory))
+        (required (not (member (getenv "CI") '(nil "" "0" "false")))))
     (if (not (file-directory-p upstream))
-        (progn (princ "Official fixture integrity skipped (upstream absent)\n") t)
+        (if required
+            (progn (princ (format "Official fixture integrity failed: %s is missing\n" upstream)) nil)
+          (princ "Official fixture integrity skipped (upstream absent)\n")
+          t)
       (let ((local-files (directory-files-recursively openui-conformance-directory "." nil))
             (upstream-files (directory-files-recursively upstream "." nil)))
         (openui-conformance-equal
@@ -152,7 +157,7 @@
                                   (error-message-string err))))))
         (princ (format "%s %d/%d\n" label passed (length files)))
         (unless (= passed (length files) count) (setq ok nil))))
-    (openui-conformance-integrity)
+    (unless (openui-conformance-integrity) (setq ok nil))
     (unless ok (kill-emacs 1))))
 
 (provide 'openui-conformance)

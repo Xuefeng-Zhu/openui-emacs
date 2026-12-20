@@ -220,7 +220,7 @@ emacs -Q --batch -L . -l tests/openui-checkdoc.el -- openui*.el tests/*.el examp
 emacs -Q --batch -l scripts/smoke-install.el -f ert-run-tests-batch-and-exit
 ```
 
-The conformance runner compares fixture paths and bytes when the upstream checkout is present as `../openui`. CI checks out `thesysdev/openui` at `1d57534` and runs ERT, conformance, strict byte compilation, Checkdoc, and package-lint offline in digest-pinned Emacs 29.1, 30.1, and 31.1 images.
+The conformance runner compares fixture paths and bytes when the upstream checkout is present as `../openui`. When the `CI` environment variable is set, a missing checkout fails the run instead of skipping the comparison. CI checks out `thesysdev/openui` at `1d57534` and runs ERT, conformance, strict byte compilation, Checkdoc, and package-lint offline in digest-pinned Emacs 29.1, 30.1, and 31.1 images.
 
 | OpenUI Lang 1.0 suite | Passing |
 | --- | ---: |
