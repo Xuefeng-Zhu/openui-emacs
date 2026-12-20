@@ -128,10 +128,13 @@ Report an open single quote too when KEEP-SINGLE is non-nil."
            (has-raw (cl-some (lambda (line) (string-match-p openui--statement-header line)) outside))
            (fenced (and (or has-fenced (and blocks (not has-raw)))
                         (mapconcat (lambda (block) (apply #'concat block)) blocks "\n"))))
-      (string-trim-left (openui--strip-comments
-                         (if (and fenced (not (string-empty-p fenced))) fenced
-                           (apply #'concat outside)))
-                        "[ \t\r\n]+"))))
+      ;; Trailing whitespace is trimmed only at the end of the stream, since
+      ;; until then a final newline marks the last statement as complete.
+      (funcall (if final (lambda (text) (string-trim-right text "[ \t\r\n]+")) #'identity)
+               (string-trim-left (openui--strip-comments
+                                  (if (and fenced (not (string-empty-p fenced))) fenced
+                                    (apply #'concat outside)))
+                                 "[ \t\r\n]+")))))
 
 (defun openui--lex-json-string (source index)
   "Read a possibly truncated double-quoted string in SOURCE at INDEX."

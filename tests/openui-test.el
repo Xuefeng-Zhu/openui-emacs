@@ -599,6 +599,17 @@
             (should (equal (funcall text) "Default"))))
       (openui-runtime-close runtime))))
 
+(ert-deftest openui-source-trims-trailing-whitespace ()
+  (dolist (source '("root = TextContent(\"Cut   " "root = TextContent(\"Cut   \n\t "))
+    (let ((frame (openui-runtime-load (openui-runtime-create) source)))
+      (should (equal (openui-test--prop (openui-frame-root frame) "text") "Cut")))
+    (let ((parser (openui-parser-create)))
+      (openui-parser-push parser "root = TextContent(\"Cut")
+      (openui-parser-push parser (substring source (length "root = TextContent(\"Cut")))
+      (should (openui-program-equal-p (openui-parser-finish parser) (openui-parse source)))))
+  (let ((frame (openui-runtime-load (openui-runtime-create) "root = TextContent(\"Kept   \")  \n")))
+    (should (equal (openui-test--prop (openui-frame-root frame) "text") "Kept   "))))
+
 (ert-deftest openui-mutation-awaits-result-and-rejects-concurrent-run ()
   (let* (resolve reject events results
          (runtime (openui-runtime-create

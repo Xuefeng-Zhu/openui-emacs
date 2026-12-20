@@ -689,6 +689,7 @@ Use FINAL when deciding whether to expose a partial byte or marker."
 (defun openui--parser-update (parser final)
   "Update PARSER, treating the pending statement as complete when FINAL."
   (let* ((source (openui--parser-prepare parser final))
+         (source (if final (string-trim-right source "[ \t\r\n]+") source))
          (decoded (openui-parser-decoded parser))
          (prefix (openui-parser-prefix parser)))
     (unless (and (string-prefix-p prefix source)
