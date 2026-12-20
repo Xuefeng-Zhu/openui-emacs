@@ -1209,6 +1209,35 @@ tbl = Table([Col(\"Title\", tickets.rows.title), Col(\"Priority\", tickets.rows.
       (funcall callback)
       (should (eq t (gethash "$visible" (openui-runtime-state runtime)))))))
 
+(ert-deftest openui-view-stream-pending-callout-binding-schedules-nothing ()
+  (let* ((head "$v = true\n$visible = true\nroot = Callout(\"info\", \"Temporary\", \"Message\", ")
+         (name "$visible"))
+    (cl-loop
+     for cut from 1 below (length name)
+     do (let* ((parser (openui-parser-create))
+               (runtime (openui-runtime-create))
+               callbacks buffer)
+          (setf (openui-runtime-schedule runtime)
+                (lambda (_delay function) (push function callbacks) #'ignore))
+          (setq buffer (openui-view-mount runtime))
+          (unwind-protect
+              (with-current-buffer buffer
+                (openui-runtime-load runtime (openui-parser-push parser (concat head (substring name 0 cut))))
+                (when (> cut 1)
+                  (should-not (string-match-p "Temporary" (buffer-string))))
+                (mapc #'funcall callbacks)
+                (setq callbacks nil)
+                (should (eq t (gethash "$v" (openui-runtime-state runtime))))
+                (openui-runtime-load runtime (openui-parser-push parser (concat (substring name cut) ")\n")))
+                (openui-runtime-load runtime (openui-parser-finish parser))
+                (should (eq t (gethash "$v" (openui-runtime-state runtime))))
+                (openui-render-test--search "Temporary")
+                (mapc #'funcall callbacks)
+                (should (eq t (gethash "$v" (openui-runtime-state runtime))))
+                (should (eq :false (gethash "$visible" (openui-runtime-state runtime)))))
+            (kill-buffer buffer)
+            (openui-runtime-close runtime))))))
+
 (ert-deftest openui-view-tools-offer-retry ()
   (let* (requests
          (runtime (openui-runtime-create

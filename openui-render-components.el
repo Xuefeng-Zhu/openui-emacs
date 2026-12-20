@@ -188,7 +188,8 @@ Use a recessed border when SUNK is non-nil."
 (defun openui-render--callout-visible-p (binding)
   "Return whether a Callout with BINDING is visible."
   (or (not (openui-binding-p binding))
-      (member (openui-runtime-read openui-render--runtime binding) '(t "true"))))
+      (and (not (openui--pending-binding-p binding))
+           (member (openui-runtime-read openui-render--runtime binding) '(t "true")))))
 
 (defun openui-render--image-received (status view cache url section)
   "Save image bytes from URL in CACHE owned by VIEW, using retrieval STATUS.

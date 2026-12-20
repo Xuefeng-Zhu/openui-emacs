@@ -191,7 +191,8 @@ Signal an error if NAME is already registered in LIBRARY."
   "Add ELEMENT and its visible descendants to the frame plan."
   (when (equal (openui-element-type element) "Callout")
     (let ((binding (gethash "visible" (openui-element-props element))))
-      (when (and (openui-binding-p binding) (openui-render--callout-visible-p binding))
+      (when (and (openui-binding-p binding) (not (openui--pending-binding-p binding))
+                 (openui-render--callout-visible-p binding))
         (cl-pushnew (openui-binding-name binding) openui-render--dismissals :test #'equal))))
   (when (equal (openui-element-type element) "Modal")
     (let* ((id (openui-element-identity element))
