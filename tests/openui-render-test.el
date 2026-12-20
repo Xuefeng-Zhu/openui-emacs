@@ -1238,6 +1238,85 @@ tbl = Table([Col(\"Title\", tickets.rows.title), Col(\"Priority\", tickets.rows.
             (kill-buffer buffer)
             (openui-runtime-close runtime))))))
 
+(defconst openui-render-test--split-programs
+  (list (concat "root = Stack([title, note, dialog, tabs, field])\n"
+                "$v = true\n$visible = true\n$open = true\n$name = \"Ada\"\n"
+                "title = TextContent(\"Hello \" + $name + \" \" + $v)\n"
+                "note = Callout(\"info\", \"Saved\", \"Done\", $visible)\n"
+                "dialog = Modal(\"Notice\", $open, [TextContent(\"Modal body\")])\n"
+                "tabs = Tabs([one, two])\n"
+                "one = TabItem(\"a\", \"First\", [TextContent(\"A body\")])\n"
+                "two = TabItem(\"b\", \"Second\", [TextContent(\"B body\")])\n"
+                "field = Input(\"name\", \"Name\", \"text\", null, $name)\n"))
+  "Programs whose mounted result must not depend on chunk boundaries.")
+
+(defun openui-render-test--json (value)
+  "Return VALUE in a form `equal' can compare."
+  (cond ((hash-table-p value)
+         (let (pairs)
+           (maphash (lambda (key item)
+                      (push (cons (format "%S" key) (openui-render-test--json item)) pairs))
+                    value)
+           (sort pairs (lambda (a b) (string< (car a) (car b))))))
+        ((vectorp value) (mapcar #'openui-render-test--json value))
+        ((consp value) (cons (openui-render-test--json (car value))
+                             (openui-render-test--json (cdr value))))
+        (t value)))
+
+(defun openui-render-test--mounted-result (chunks)
+  "Stream CHUNKS into a mounted view and return its observable final result.
+Pending timers run after every chunk, as if the stream paused.  The result
+holds the buffer text, display state and runtime state after the last chunk,
+the same after the remaining timers have run, and the host events."
+  (let* ((parser (openui-parser-create))
+         (runtime (openui-runtime-create))
+         timers events buffer)
+    (setf (openui-runtime-schedule runtime)
+          (lambda (_delay function)
+            (let ((timer (list function)))
+              (push timer timers)
+              (lambda () (setcar timer nil)))))
+    (openui-runtime-subscribe-events runtime (lambda (event) (push event events)))
+    (setq buffer (openui-view-mount runtime))
+    (unwind-protect
+        (with-current-buffer buffer
+          (let ((run-timers
+                 (lambda ()
+                   (while timers
+                     (let ((due (nreverse timers)))
+                       (setq timers nil)
+                       (dolist (timer due)
+                         (when (car timer) (funcall (car timer))))))))
+                (snapshot
+                 (lambda ()
+                   (list (buffer-substring-no-properties (point-min) (point-max))
+                         (openui-render-test--json openui-view--display-state)
+                         (openui-render-test--json (openui-runtime-state runtime))))))
+            (dolist (chunk chunks)
+              (openui-runtime-load runtime (openui-parser-push parser chunk))
+              (funcall run-timers))
+            (openui-runtime-load runtime (openui-parser-finish parser))
+            (let ((loaded (funcall snapshot)))
+              (funcall run-timers)
+              (openui-runtime-dispatch runtime (openui-object "type" "continue_conversation"))
+              (list loaded (funcall snapshot)
+                    (mapcar #'openui-render-test--json (nreverse events))))))
+      (kill-buffer buffer)
+      (openui-runtime-close runtime))))
+
+(ert-deftest openui-view-stream-mounted-result-matches-single-push ()
+  (dolist (source openui-render-test--split-programs)
+    (let ((batch (openui-render-test--mounted-result (list source))))
+      (dotimes (split (1+ (length source)))
+        (ert-info ((format "split at %d" split))
+          (should (equal (openui-render-test--mounted-result
+                          (list (substring source 0 split) (substring source split)))
+                         batch))))
+      (ert-info ("one character per chunk")
+        (should (equal (openui-render-test--mounted-result
+                        (mapcar #'char-to-string source))
+                       batch))))))
+
 (ert-deftest openui-view-tools-offer-retry ()
   (let* (requests
          (runtime (openui-runtime-create
