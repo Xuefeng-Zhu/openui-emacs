@@ -333,8 +333,6 @@ Constrain its display to SIZE pixels when provided."
                                 items)
                        (seq-first items))))
     (when selected
-      (puthash openui-render--id (gethash "value" (openui-render--props selected))
-               openui-render--display-state)
       (seq-doseq (item items)
         (let* ((props (openui-render--props item))
                (label (gethash "trigger" props))

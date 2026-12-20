@@ -1247,7 +1247,10 @@ tbl = Table([Col(\"Title\", tickets.rows.title), Col(\"Priority\", tickets.rows.
                 "tabs = Tabs([one, two])\n"
                 "one = TabItem(\"a\", \"First\", [TextContent(\"A body\")])\n"
                 "two = TabItem(\"b\", \"Second\", [TextContent(\"B body\")])\n"
-                "field = Input(\"name\", \"Name\", \"text\", null, $name)\n"))
+                "field = Input(\"name\", \"Name\", \"text\", null, $name)\n")
+        (concat "root = Tabs([one, two])\n"
+                "two = TabItem(\"b\", \"Second\", [TextContent(\"B body\")])\n"
+                "one = TabItem(\"a\", \"First\", [TextContent(\"A body\")])\n"))
   "Programs whose mounted result must not depend on chunk boundaries.")
 
 (defun openui-render-test--json (value)
